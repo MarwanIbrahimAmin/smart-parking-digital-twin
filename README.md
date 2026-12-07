@@ -36,7 +36,15 @@ The firmware uses Wokwi's `Wokwi-GUEST` network and publishes to `broker.hivemq.
 
 ### 2. Install and start the dashboard
 
-From the folder containing this repository, open a terminal and run:
+On macOS or Linux, the included launcher creates the virtual environment, installs the dependencies, and starts the server:
+
+```bash
+./run.sh
+```
+
+Then open [http://127.0.0.1:8000](http://127.0.0.1:8000). Press **Ctrl+C** in the terminal to stop it.
+
+To set it up manually, from the folder containing this repository run:
 
 ```bash
 cd smart-parking-digital-twin
@@ -60,7 +68,7 @@ python -m pip install -r requirements.txt
 python dashboard_server.py
 ```
 
-Open [http://127.0.0.1:8000](http://127.0.0.1:8000). Leave the terminal running while you use the dashboard. The server starts the MQTT bridge automatically; the dashboard needs a fresh state from the running Wokwi simulation for live controls.
+Leave the terminal running while you use the dashboard. The server starts the MQTT bridge automatically; the dashboard needs a fresh state from the running Wokwi simulation for live controls.
 
 ### 3. Try the simulation
 
