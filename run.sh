@@ -13,5 +13,7 @@ if [[ ! -x .venv/bin/python ]]; then
 fi
 
 .venv/bin/python -m pip install -r requirements.txt
-echo "Starting the dashboard at http://127.0.0.1:8000 (press Ctrl+C to stop)"
-exec .venv/bin/python dashboard_server.py
+dashboard_host="${DASHBOARD_HOST:-0.0.0.0}"
+echo "Starting the dashboard on ${dashboard_host}:8000 (press Ctrl+C to stop)"
+echo "On another device, open http://<this-computer's-LAN-IP>:8000"
+exec env DASHBOARD_HOST="$dashboard_host" .venv/bin/python dashboard_server.py

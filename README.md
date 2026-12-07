@@ -36,13 +36,17 @@ The firmware uses Wokwi's `Wokwi-GUEST` network and publishes to `broker.hivemq.
 
 ### 2. Install and start the dashboard
 
-On macOS or Linux, the included launcher creates the virtual environment, installs the dependencies, and starts the server:
+On macOS or Linux, the included launcher creates the virtual environment, installs the dependencies, and starts the server for devices on your local network:
 
 ```bash
 ./run.sh
 ```
 
-Then open [http://127.0.0.1:8000](http://127.0.0.1:8000). Press **Ctrl+C** in the terminal to stop it.
+On the same computer, open [http://127.0.0.1:8000](http://127.0.0.1:8000). On another device connected to the same network, open `http://<computer-LAN-IP>:8000` (replace the placeholder with the IP address of the computer running the launcher). If needed, allow Python through that computer's firewall for private/local networks. Do not configure router port forwarding.
+
+The launcher binds to all network interfaces by default. To restrict it to this computer only, run `DASHBOARD_HOST=127.0.0.1 ./run.sh`. Directly running `python dashboard_server.py` also remains localhost-only by default.
+
+**Network access is unauthenticated:** anyone who can reach the dashboard can use its control endpoints. Use only on a trusted local network and only with the Wokwi simulation; never expose it to the public internet or connect it to real equipment. Press **Ctrl+C** in the terminal to stop it.
 
 To set it up manually, from the folder containing this repository run:
 
