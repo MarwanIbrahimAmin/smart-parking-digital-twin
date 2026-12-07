@@ -1,0 +1,95 @@
+# Smart Parking System Digital Twin
+
+A Wokwi ESP32 parking-lot simulation connected over MQTT to a Python digital twin and a local web dashboard. The lot has six simulated parking spaces, a barrier, LEDs, and an LCD. The dashboard shows occupancy, events, forecasts, and what-if scenarios.
+
+> **Simulation only:** The ESP32 connects to the unauthenticated public HiveMQ MQTT broker over unencrypted MQTT. Do not use this project or its broker configuration to control real equipment.
+
+## What is in this project?
+
+- `sketch.ino` — ESP32 firmware for the simulated sensors, indicators, LCD, servo, and MQTT messages.
+- `diagram.json` — Wokwi circuit diagram.
+- `libraries.txt` — Arduino libraries used by the firmware.
+- `mqtt_bridge.py` — MQTT client and event log.
+- `twin_engine.py` — Parking-lot model, metrics, forecast, and what-if simulation.
+- `dashboard_server.py` and `web/` — FastAPI server and browser dashboard.
+- `report.md` — Project design, implementation details, and evaluation notes.
+
+The six blue buttons toggle the occupancy of slots S1–S6. The yellow button simulates an authorized vehicle. These buttons stand in for parking sensors and RFID; they are not real sensors or an access-control system.
+
+## Requirements
+
+- Python 3.10 or later
+- Internet access for the Wokwi simulation and public MQTT broker
+- A browser
+- A Wokwi account (to create and run the ESP32 simulation)
+
+## Run it step by step
+
+### 1. Start the ESP32 simulation in Wokwi
+
+1. Sign in to [Wokwi](https://wokwi.com/) and create a new **ESP32** project.
+2. In the new project, replace `sketch.ino` and `diagram.json` with the matching files from this repository.
+3. Add the four libraries listed in this project's `libraries.txt` using Wokwi's Library Manager: `LiquidCrystal I2C`, `ESP32Servo`, `PubSubClient`, and `ArduinoJson`.
+4. Start the simulation. Wait for the ESP32 to connect to Wi-Fi and MQTT.
+
+The firmware uses Wokwi's `Wokwi-GUEST` network and publishes to `broker.hivemq.com`. The bridge and firmware must use the same MQTT topic prefix (`smartparking/wokwi/lot6-2c91a7`). If you change it, update `TOPIC_PREFIX` in `sketch.ino` and `DEFAULT_TOPIC_PREFIX` in `mqtt_bridge.py`.
+
+### 2. Install and start the dashboard
+
+From the folder containing this repository, open a terminal and run:
+
+```bash
+cd smart-parking-digital-twin
+python3 -m venv .venv
+```
+
+Activate the virtual environment:
+
+```bash
+# macOS or Linux, from the project directory
+source .venv/bin/activate
+
+# Windows PowerShell, from the project directory (use instead of the command above)
+.venv\Scripts\Activate.ps1
+```
+
+Then install dependencies and start the server:
+
+```bash
+python -m pip install -r requirements.txt
+python dashboard_server.py
+```
+
+Open [http://127.0.0.1:8000](http://127.0.0.1:8000). Leave the terminal running while you use the dashboard. The server starts the MQTT bridge automatically; the dashboard needs a fresh state from the running Wokwi simulation for live controls.
+
+### 3. Try the simulation
+
+- Press a blue slot button in Wokwi to toggle that space between free and occupied. The dashboard and LCD should update.
+- Press the yellow entry button to simulate an authorized entry. The barrier opens only when a space is available.
+- Use the dashboard's map, event list, forecast, and what-if controls to explore the model.
+- Stop the Python server with **Ctrl+C** when finished. Deactivate the virtual environment with `deactivate`.
+
+## Optional: run the MQTT bridge by itself
+
+If you only need the bridge and its command-line controls, start it from this directory instead of starting `dashboard_server.py`:
+
+```bash
+python mqtt_bridge.py
+```
+
+In another terminal, for example:
+
+```bash
+python mqtt_bridge.py --command gate-open --authorized
+python mqtt_bridge.py --command gate-close
+```
+
+Do not run the standalone bridge at the same time as the dashboard server; the dashboard server already runs a bridge.
+
+## Troubleshooting
+
+- **Dashboard shows no fresh ESP32 state:** Make sure the Wokwi simulation is running, both sides use the same topic prefix, and the computer has internet access.
+- **Wokwi reports missing libraries:** Add each entry from `libraries.txt` through Wokwi's Library Manager, then restart the simulation.
+- **The dashboard server will not start:** Confirm the virtual environment is active and rerun `python -m pip install -r requirements.txt`.
+
+For architecture, API details, and the project's evaluation notes, see [`report.md`](report.md).

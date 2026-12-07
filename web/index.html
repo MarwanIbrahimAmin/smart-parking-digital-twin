@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f4f7fb">
+    <title>ParkTwin | Smart Parking Lot</title>
+    <link rel="stylesheet" href="/static/dashboard.css">
+    <script src="/static/dashboard.js" defer></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="ParkTwin home">
+        <span class="brand-mark" aria-hidden="true">P</span>
+        <span>ParkTwin</span>
+      </a>
+      <div class="connection">
+        <span id="connectionDot" class="connection-dot" aria-hidden="true"></span>
+        <span id="connectionLabel">Connecting to ESP32</span>
+      </div>
+    </header>
+
+    <main class="dashboard">
+      <section class="page-heading">
+        <div>
+          <p class="eyebrow">SMART CITY · DIGITAL TWIN</p>
+          <h1>Parking operations</h1>
+          <p class="subheading">Live view of the six-space North Garage.</p>
+        </div>
+        <p id="lastUpdated" class="last-updated">Waiting for the first MQTT state</p>
+      </section>
+
+      <section class="metric-grid" aria-label="Parking summary">
+        <article class="metric-card">
+          <span class="metric-label">Available spaces</span>
+          <strong id="availableMetric" class="metric-value">—</strong>
+          <span id="capacityLabel" class="metric-note">of 6 spaces</span>
+        </article>
+        <article class="metric-card">
+          <span class="metric-label">Occupancy</span>
+          <strong id="occupancyMetric" class="metric-value">—</strong>
+          <span class="metric-note">operational capacity</span>
+        </article>
+        <article class="metric-card">
+          <span class="metric-label">Lot status</span>
+          <strong id="lotStatusMetric" class="metric-value metric-status">—</strong>
+          <span class="metric-note">based on live slot states</span>
+        </article>
+        <article class="metric-card">
+          <span class="metric-label">Entry barrier</span>
+          <strong id="barrierMetric" class="metric-value metric-status">—</strong>
+          <span id="barrierPolicy" class="metric-note">Waiting for device state</span>
+        </article>
+      </section>
+
+      <div class="primary-grid">
+        <section class="panel map-panel">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">LIVE FLOOR PLAN</p>
+              <h2>North Garage</h2>
+            </div>
+            <div class="legend" aria-label="Map legend">
+              <span><i class="legend-dot free"></i>Free</span>
+              <span><i class="legend-dot occupied"></i>Occupied</span>
+              <span><i class="legend-dot blocked"></i>Out of service</span>
+            </div>
+          </div>
+          <div class="entrance-label"><span aria-hidden="true">↓</span> ENTRY / BARRIER</div>
+          <div id="parkingMap" class="parking-map" aria-live="polite"></div>
+          <div id="guidance" class="guidance">Waiting for live slot data.</div>
+          <div class="map-footnote">Grid distances use the entrance as the route origin.</div>
+        </section>
+
+        <section class="panel event-panel">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">LIVE ACTIVITY</p>
+              <h2>Entry &amp; exit log</h2>
+            </div>
+            <span class="live-label"><i></i> LIVE</span>
+          </div>
+          <ol id="eventList" class="event-list" aria-live="polite">
+            <li class="empty-state">No events received yet.</li>
+          </ol>
+        </section>
+      </div>
+
+      <section class="panel forecast-panel">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">DEMAND MODEL</p>
+            <h2>Hourly occupancy</h2>
+            <p class="section-description">Three-hour moving average forecast compared with sampled occupancy.</p>
+          </div>
+          <div class="chart-legend">
+            <span><i class="line-key actual"></i>Actual</span>
+            <span><i class="line-key forecast"></i>Forecast</span>
+          </div>
+        </div>
+        <div class="chart-wrap">
+          <canvas id="forecastChart" aria-label="Chart comparing actual and forecast parking occupancy"></canvas>
+        </div>
+        <p id="forecastNote" class="map-footnote">Forecast initializes from the current lot state until hourly history accumulates.</p>
+      </section>
+
+      <section class="panel controls-panel">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">REMOTE OPERATIONS</p>
+            <h2>Gate controls</h2>
+            <p class="section-description">A live ESP32 is required. Opening also requires authorization and an available space; close commands reassert the servo's closed position.</p>
+          </div>
+          <div class="gate-actions">
+            <button id="openGateButton" class="button button-primary" type="button" disabled>Authorized entry</button>
+            <button id="closeGateButton" class="button button-secondary" type="button" disabled>Close barrier</button>
+          </div>
+        </div>
+        <p id="commandFeedback" class="feedback" role="status"></p>
+      </section>
+
+      <section class="panel scenario-panel">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">SCENARIO PLANNING</p>
+            <h2>What-if simulation</h2>
+            <p class="section-description">Model an arrival surge or temporarily block free spaces without changing live state.</p>
+          </div>
+        </div>
+        <form id="whatIfForm" class="scenario-form">
+          <label class="field-label" for="incomingVehicles">Incoming vehicles</label>
+          <input id="incomingVehicles" name="incomingVehicles" type="number" min="0" max="50" value="3" required>
+          <label class="field-label" for="scenarioAuthorized">Authorized arrivals</label>
+          <input id="scenarioAuthorized" name="authorized" type="checkbox" checked>
+          <fieldset class="blocked-slots">
+            <legend>Out-of-service spaces</legend>
+            <label><input type="checkbox" value="S1"> S1</label>
+            <label><input type="checkbox" value="S2"> S2</label>
+            <label><input type="checkbox" value="S3"> S3</label>
+            <label><input type="checkbox" value="S4"> S4</label>
+            <label><input type="checkbox" value="S5"> S5</label>
+            <label><input type="checkbox" value="S6"> S6</label>
+          </fieldset>
+          <button class="button button-primary" type="submit">Run scenario</button>
+        </form>
+        <div id="scenarioOutput" class="scenario-output" aria-live="polite">
+          <p class="empty-state">Configure a scenario to see its impact.</p>
+        </div>
+        <div id="scenarioMap" class="parking-map scenario-map" aria-label="What-if parking map"></div>
+      </section>
+
+      <footer class="footer">
+        <span>ParkTwin · Wokwi ESP32 simulation</span>
+        <span>Demo broker is public and unauthenticated; do not connect real gate hardware.</span>
+      </footer>
+    </main>
+  </body>
+</html>

@@ -1,0 +1,5 @@
+# Wokwi libraries
+LiquidCrystal I2C
+ESP32Servo
+PubSubClient
+ArduinoJson
