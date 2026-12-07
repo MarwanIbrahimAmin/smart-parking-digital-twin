@@ -66,6 +66,8 @@ class ParkingTwinEngine:
             for index in range(SLOT_COUNT)
         }
         self.barrier_state = "closed"
+        self.pending_vehicles = 0
+        self.window_seconds_remaining = 0
         self.events: deque[dict[str, Any]] = deque(maxlen=EVENT_HISTORY_LIMIT)
         self._hourly_samples: dict[str, dict[str, float]] = {}
         self._last_observed_at: datetime | None = None
@@ -123,6 +125,8 @@ class ParkingTwinEngine:
         occupied_slots: Sequence[bool],
         barrier: str,
         observed_at: datetime | str | None = None,
+        pending_vehicles: int = 0,
+        window_seconds_remaining: int = 0,
     ) -> dict[str, Any]:
         if len(occupied_slots) != SLOT_COUNT or any(
             not isinstance(value, bool) for value in occupied_slots
@@ -130,9 +134,23 @@ class ParkingTwinEngine:
             raise ValueError("occupied_slots must contain six boolean values")
         if barrier not in {"open", "closed"}:
             raise ValueError("barrier must be 'open' or 'closed'")
+        if (
+            isinstance(pending_vehicles, bool)
+            or not isinstance(pending_vehicles, int)
+            or pending_vehicles < 0
+        ):
+            raise ValueError("pending_vehicles must be a non-negative integer")
+        if (
+            isinstance(window_seconds_remaining, bool)
+            or not isinstance(window_seconds_remaining, int)
+            or window_seconds_remaining < 0
+        ):
+            raise ValueError("window_seconds_remaining must be a non-negative integer")
 
         observed = _as_utc(observed_at)
         self.barrier_state = barrier
+        self.pending_vehicles = pending_vehicles
+        self.window_seconds_remaining = window_seconds_remaining
         for index, occupied in enumerate(occupied_slots):
             self.slots[f"S{index + 1}"].occupied = occupied
         self._last_observed_at = observed
@@ -261,6 +279,8 @@ class ParkingTwinEngine:
             "occupancy_rate": self.occupancy_rate,
             "full": self.full,
             "barrier_state": self.barrier_state,
+            "pending_vehicles": self.pending_vehicles,
+            "window_seconds_remaining": self.window_seconds_remaining,
             "barrier_policy": barrier_policy,
             "nearest_free_slot": self.nearest_free_slot(),
             "last_observed_at": self.last_observed_at,

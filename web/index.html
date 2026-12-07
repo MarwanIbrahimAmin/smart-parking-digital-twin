@@ -109,12 +109,33 @@
           <div>
             <p class="eyebrow">REMOTE OPERATIONS</p>
             <h2>Gate controls</h2>
-            <p class="section-description">A live ESP32 is required. Opening also requires authorization and an available space; close commands reassert the servo's closed position.</p>
+            <p class="section-description">Choose how many authorized cars are arriving. Each car gets its own four-second window. Requests cannot exceed currently available spaces; free slots are suggestions, not reservations.</p>
           </div>
           <div class="gate-actions">
-            <button id="openGateButton" class="button button-primary" type="button" disabled>Authorized entry</button>
+            <label class="vehicle-count-control" for="vehiclesToAdmit">
+              <span>Cars arriving</span>
+              <input id="vehiclesToAdmit" type="number" min="1" max="6" value="1" inputmode="numeric">
+            </label>
+            <button id="openGateButton" class="button button-primary" type="button" disabled>Admit authorized cars</button>
             <button id="closeGateButton" class="button button-secondary" type="button" disabled>Close barrier</button>
           </div>
+        </div>
+        <div class="gate-live-status" aria-live="polite">
+          <div class="gate-status-item">
+            <span>Current gate window</span>
+            <strong id="activeGateVehicle">Waiting</strong>
+          </div>
+          <div class="gate-status-item">
+            <span>Cars waiting</span>
+            <strong id="pendingVehicleCount">0</strong>
+          </div>
+          <div class="gate-status-item gate-slots-status">
+            <span>Available slots (not reserved)</span>
+            <div id="gateAvailableSlots" class="gate-slot-list"></div>
+          </div>
+        </div>
+        <div id="incomingVehicleList" class="incoming-vehicle-list" aria-live="polite">
+          No cars waiting for a gate window.
         </div>
         <p id="commandFeedback" class="feedback" role="status"></p>
       </section>

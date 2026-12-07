@@ -43,6 +43,7 @@ def device_is_online(last_state_at: str | None, retained: bool) -> bool:
 class GateCommand(BaseModel):
     action: Literal["open", "close"]
     authorized: bool = False
+    vehicles: int = Field(default=1, ge=1, le=6, strict=True)
 
 
 class SlotCommand(BaseModel):
@@ -58,11 +59,17 @@ class WhatIfRequest(BaseModel):
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
+    logging.info(
+        "Connecting dashboard MQTT bridge to %s:%s",
+        bridge.host,
+        bridge.port,
+    )
     bridge.client.connect_async(bridge.host, bridge.port, keepalive=60)
     bridge.client.loop_start()
     try:
         yield
     finally:
+        logging.info("Stopping dashboard MQTT bridge")
         bridge.client.disconnect()
         bridge.client.loop_stop()
 
@@ -129,6 +136,11 @@ def send_gate_command(request: GateCommand) -> dict:
     if request.action == "open" and not request.authorized:
         raise HTTPException(status_code=403, detail="Gate opening requires authorization")
     with bridge.lock:
+        if not bridge.client.is_connected():
+            raise HTTPException(
+                status_code=503,
+                detail="MQTT bridge is disconnected; wait for its connection to recover",
+            )
         snapshot = bridge.twin.snapshot()
         if not device_is_online(
             snapshot["last_observed_at"],
@@ -142,7 +154,19 @@ def send_gate_command(request: GateCommand) -> dict:
             decision = bridge.twin.decide_barrier(request.authorized)
             if decision["command"] != "open":
                 raise HTTPException(status_code=409, detail=decision["reason"])
-            command = {"action": "gate_open", "authorized": request.authorized}
+            if request.vehicles > snapshot["available"]:
+                raise HTTPException(
+                    status_code=409,
+                    detail=(
+                        f"Requested {request.vehicles} vehicles, but only "
+                        f"{snapshot['available']} spaces are available"
+                    ),
+                )
+            command = {
+                "action": "gate_open",
+                "authorized": request.authorized,
+                "vehicles": request.vehicles,
+            }
             legacy_event_type = "remote_gate_open"
         else:
             command = {"action": "gate_close"}
@@ -152,7 +176,7 @@ def send_gate_command(request: GateCommand) -> dict:
     sent_at = datetime.now(timezone.utc).isoformat()
 
     try:
-        bridge.publish_command(command)
+        bridge.publish_command(command, require_persistent_connection=True)
     except (OSError, RuntimeError, TimeoutError) as error:
         logging.error("Unable to publish gate command: %s", error)
         raise HTTPException(status_code=503, detail="MQTT command publish failed") from error
@@ -168,17 +192,34 @@ def send_gate_command(request: GateCommand) -> dict:
             bridge.last_state_was_retained,
         )
     target_barrier_state = "open" if request.action == "open" else "closed"
+    batch_size_confirmed = (
+        request.action != "open"
+        or (
+            device_event is not None
+            and device_event.get("accepted_vehicles") == request.vehicles
+        )
+        or (
+            request.action == "open"
+            and request.vehicles == 1
+            and device_event is not None
+            and "accepted_vehicles" not in device_event
+        )
+    )
     succeeded = (
         device_event is not None
         and device_event.get("barrier") == target_barrier_state
         and device_event.get("type") == legacy_event_type
+        and batch_size_confirmed
     )
     logging.info(
-        "Gate command action=%s request_id=%s acknowledged=%s succeeded=%s barrier=%s event=%s",
+        "Gate command action=%s vehicles=%s request_id=%s acknowledged=%s "
+        "succeeded=%s accepted=%s barrier=%s event=%s",
         request.action,
+        request.vehicles if request.action == "open" else 0,
         request_id,
         device_event is not None,
         succeeded,
+        device_event.get("accepted_vehicles") if device_event else None,
         device_event.get("barrier") if device_event else None,
         device_event.get("type") if device_event else None,
     )
@@ -194,13 +235,18 @@ def send_gate_command(request: GateCommand) -> dict:
 
 @app.post("/api/commands/slot")
 def send_slot_command(request: SlotCommand) -> dict:
+    if not bridge.client.is_connected():
+        raise HTTPException(
+            status_code=503,
+            detail="MQTT bridge is disconnected; wait for its connection to recover",
+        )
     command = {
         "action": "set_slot",
         "slot": request.slot,
         "occupied": request.occupied,
     }
     try:
-        bridge.publish_command(command)
+        bridge.publish_command(command, require_persistent_connection=True)
     except (OSError, RuntimeError, TimeoutError) as error:
         logging.error("Unable to publish slot command: %s", error)
         raise HTTPException(status_code=503, detail="MQTT command publish failed") from error

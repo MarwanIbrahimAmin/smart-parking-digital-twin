@@ -47,7 +47,10 @@ function renderMetrics(snapshot) {
   barrier.style.color = snapshot.barrier_state === "open" ? "var(--green)" : "var(--ink)";
   const policy = snapshot.barrier_policy;
   document.querySelector("#barrierPolicy").textContent =
-    `Device: ${snapshot.barrier_state} · ${policy.reason.replaceAll("_", " ")}`;
+    snapshot.barrier_state === "open"
+      ? `Device: open · ${snapshot.pending_vehicles ?? 0} queued · ${snapshot.window_seconds_remaining ?? 0}s left`
+      : `Device: closed · ${policy.reason.replaceAll("_", " ")}`;
+  renderGateStatus(snapshot);
   updateGateButtons();
 
   const observed = snapshot.last_observed_at
@@ -57,19 +60,74 @@ function renderMetrics(snapshot) {
 }
 
 function updateGateButtons() {
-  document.querySelectorAll(".gate-actions button").forEach((button) => {
-    button.disabled =
-      !dashboardApiAvailable ||
-      !latestSnapshot?.device_online ||
-      gateCommandInProgress;
-    button.title = !dashboardApiAvailable
-      ? "The dashboard API is unavailable."
-      : !latestSnapshot?.device_online
-        ? "Start Wokwi and wait for a fresh ESP32 state before sending gate commands."
-        : gateCommandInProgress
-          ? "Wait for the current gate command to finish."
-          : "";
+  const unavailable =
+    !dashboardApiAvailable ||
+    !latestSnapshot?.device_online ||
+    gateCommandInProgress;
+  const unavailableReason = !dashboardApiAvailable
+    ? "The dashboard API is unavailable."
+    : !latestSnapshot?.device_online
+      ? "Start Wokwi and wait for a fresh ESP32 state before sending gate commands."
+      : gateCommandInProgress
+        ? "Wait for the current gate command to finish."
+        : "";
+  const openButton = document.querySelector("#openGateButton");
+  openButton.disabled = unavailable || latestSnapshot?.available === 0;
+  openButton.title =
+    latestSnapshot?.available === 0 && !unavailable
+      ? "The lot is full; an authorized entry cannot be opened."
+      : unavailableReason;
+  const closeButton = document.querySelector("#closeGateButton");
+  closeButton.disabled = unavailable;
+  closeButton.title = unavailableReason;
+  const vehicleCountInput = document.querySelector("#vehiclesToAdmit");
+  vehicleCountInput.disabled = unavailable || latestSnapshot?.available === 0;
+  vehicleCountInput.max = Math.max(1, Math.min(6, latestSnapshot?.available ?? 6));
+}
+
+function renderGateStatus(snapshot) {
+  const pending = snapshot.pending_vehicles ?? 0;
+  const remaining = snapshot.window_seconds_remaining ?? 0;
+  document.querySelector("#activeGateVehicle").textContent =
+    snapshot.barrier_state === "open"
+      ? `Vehicle window · ${remaining}s remaining`
+      : "No active vehicle";
+  document.querySelector("#pendingVehicleCount").textContent = pending;
+
+  const availableSlots = snapshot.map.slots.filter((slot) => slot.status === "free");
+  const slotList = document.querySelector("#gateAvailableSlots");
+  if (availableSlots.length === 0) {
+    slotList.textContent = "None";
+  } else {
+    slotList.replaceChildren(
+      ...availableSlots.map((slot) => {
+        const chip = document.createElement("span");
+        chip.className = "gate-slot-chip";
+        chip.textContent = slot.id;
+        return chip;
+      }),
+    );
+  }
+
+  const vehicleList = document.querySelector("#incomingVehicleList");
+  if (pending === 0) {
+    vehicleList.textContent = "No cars waiting for a gate window.";
+    return;
+  }
+  const displayedCount = Math.min(pending, 6);
+  const cars = Array.from({ length: displayedCount }, (_, index) => {
+    const item = document.createElement("span");
+    item.className = "incoming-vehicle";
+    item.textContent = `Car ${index + 1} · queued`;
+    return item;
   });
+  if (pending > displayedCount) {
+    const overflow = document.createElement("span");
+    overflow.className = "incoming-vehicle";
+    overflow.textContent = `+${pending - displayedCount} more`;
+    cars.push(overflow);
+  }
+  vehicleList.replaceChildren(...cars);
 }
 
 function createSlotCard(slot, interactive = false) {
@@ -293,20 +351,42 @@ async function updateSlot(slotId, occupied, button) {
   }
 }
 
-async function sendGateCommand(action) {
+async function sendGateCommand(action, vehicleCount = 1) {
   if (gateCommandInProgress || !dashboardApiAvailable || !latestSnapshot?.device_online) return;
-  const label = action === "open" ? "Authorized entry" : "Close barrier";
+  const label =
+    action === "open"
+      ? `Authorized entry for ${vehicleCount} car${vehicleCount === 1 ? "" : "s"}`
+      : "Close barrier";
   gateCommandInProgress = true;
   updateGateButtons();
   showFeedback(`Sending ${label.toLowerCase()} command to the ESP32...`);
   try {
     const result = await requestJSON("/api/commands/gate", {
       method: "POST",
-      body: JSON.stringify({ action, authorized: action === "open" }),
+      body: JSON.stringify({
+        action,
+        authorized: action === "open",
+        ...(action === "open" ? { vehicles: vehicleCount } : {}),
+      }),
     });
     if (result.succeeded) {
       const state = result.device_event.barrier;
-      showFeedback(`${label} confirmed by ESP32; barrier ${state}.`);
+      const accepted = result.device_event.accepted_vehicles ?? vehicleCount;
+      const waiting = result.device_event.pending_vehicles ?? 0;
+      showFeedback(
+        `${accepted} car${accepted === 1 ? "" : "s"} accepted; ${waiting} waiting; barrier ${state}.`,
+      );
+    } else if (
+      result.acknowledged &&
+      action === "open" &&
+      vehicleCount > 1 &&
+      result.device_event.type === "remote_gate_open" &&
+      result.device_event.accepted_vehicles !== vehicleCount
+    ) {
+      showFeedback(
+        `The ESP32 did not confirm all ${vehicleCount} cars. Update and restart the Wokwi firmware, then retry.`,
+        true,
+      );
     } else if (result.acknowledged) {
       const state = result.device_event.barrier || "unknown";
       const reason = result.device_event.type.replaceAll("_", " ");
@@ -332,7 +412,14 @@ async function sendGateCommand(action) {
 }
 
 document.querySelector("#openGateButton").addEventListener("click", () => {
-  sendGateCommand("open");
+  const input = document.querySelector("#vehiclesToAdmit");
+  const vehicleCount = Number(input.value);
+  const maximum = Math.min(6, latestSnapshot?.available ?? 6);
+  if (!Number.isInteger(vehicleCount) || vehicleCount < 1 || vehicleCount > maximum) {
+    showFeedback(`Enter between 1 and ${maximum} cars, based on currently available spaces.`, true);
+    return;
+  }
+  sendGateCommand("open", vehicleCount);
 });
 
 document.querySelector("#closeGateButton").addEventListener("click", () => {

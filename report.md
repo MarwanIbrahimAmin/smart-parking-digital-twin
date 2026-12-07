@@ -24,7 +24,7 @@ Kritzinger and colleagues provide a useful taxonomy for distinguishing a digital
 | Model | `ParkingTwinEngine` maintains a 2×3 coordinate map, occupancy and availability metrics, timestamped events, a moving-average forecast, nearest-space guidance, and isolated what-if simulations. |
 | Application | FastAPI provides JSON endpoints and serves a responsive HTML/CSS/JavaScript dashboard with a floor map, event list, forecast chart, gate controls, slot controls, and scenario inputs. |
 
-The topic prefix is `smartparking/wokwi/lot6-2c91a7`; the three topics append `/state`, `/events`, and `/commands`. State is published as a retained MQTT message so a newly connected bridge can load the latest snapshot. Events include a device uptime value; the bridge timestamps receipt in UTC and appends events to `parking_events.jsonl`. The dashboard distinguishes a fresh ESP32 state from broker connectivity. Gate commands include a unique request ID, which updated firmware echoes in the resulting event; the bridge also accepts matching legacy gate events from older sketches. Close commands are always sent so the ESP32 reasserts the servo's closed angle even if telemetry already reports closed. The dashboard reports success only when the matching device event confirms the requested barrier state; denial events and missing acknowledgments are shown as errors.
+The topic prefix is `smartparking/wokwi/lot6-2c91a7`; the three topics append `/state`, `/events`, and `/commands`. State is published as a retained MQTT message so a newly connected bridge can load the latest snapshot. State and event messages include pending vehicle windows and the active window's seconds remaining. State is refreshed every second while the gate is open so the dashboard countdown and queue remain live. Events include a device uptime value; the bridge timestamps receipt in UTC and appends events to `parking_events.jsonl`. The dashboard distinguishes a fresh ESP32 state from broker connectivity. Gate commands include a unique request ID, which updated firmware echoes in the resulting event; the bridge also accepts matching legacy gate events from older sketches. An authorized request received while the barrier is open is acknowledged immediately and queued for its own four-second window. Close commands are always sent so the ESP32 reasserts the servo's closed angle even if telemetry already reports closed. The dashboard reports success only when the matching device event confirms the requested barrier state and accepted batch size; denial events and missing acknowledgments are shown as errors.
 
 The public broker is unauthenticated and uses unencrypted MQTT. The dashboard API binds to `127.0.0.1` by default, but the broker and topic are still public. This arrangement is for simulation only and must not be used to control a real barrier.
 
@@ -48,7 +48,7 @@ The button inputs replace distance sensors so all six occupancy states can be ch
 
 The lot is a 2-row by 3-column grid. Slots S1–S3 are on row 1 and S4–S6 are on row 2. The entrance is represented by grid coordinate `(1, -1)`. Nearest-space guidance uses Manhattan grid distance from the entrance and a deterministic row/column tie-break. Out-of-service spaces are excluded from available capacity.
 
-Occupancy rate is the number of occupied operational spaces divided by operational capacity. The gate policy returns `open` only when an entry is authorized and at least one operational space is available; it returns `close` for a full lot or an unauthorized entry. The ESP32 independently enforces this policy and closes the barrier after its opening interval or when the lot becomes full.
+Occupancy rate is the number of occupied operational spaces divided by operational capacity. The gate policy returns `open` only when an entry is authorized and at least one operational space is available; it returns `close` for a full lot or an unauthorized entry. The ESP32 independently enforces this policy. Each authorized arrival receives a four-second window; arrivals queued during an open window are served consecutively without closing between windows. The queue is discarded and the barrier closes immediately if the lot becomes full.
 
 The forecast aggregates received state samples by UTC hour. It produces historical one-step moving-average predictions alongside actual hourly averages, then recursively extends the recent moving average into future hours. The default window is three hours. Until hourly history exists, the current occupancy is used as the forecast baseline. Hourly samples are in memory and reset when the Python process restarts; the event log is persisted separately.
 
@@ -71,11 +71,13 @@ The firmware gate rule for an MQTT entry command is:
 
 ```cpp
 if (authorized && availableSpaces() > 0) {
-  setBarrier(true, "remote_gate_open");
+  requestBarrierOpen("remote_gate_open", requestId, vehicles);
 } else {
   publishEvent(availableSpaces() == 0 ? "entry_denied_full" : "entry_denied_unauthorized");
 }
 ```
+
+An authorized MQTT gate request may specify `vehicles` from 1 to 6; omitted counts default to one for backward compatibility. The API and firmware reject a batch larger than the currently available space count. The first vehicle opens the servo for a four-second window, and each additional vehicle adds a queued window. At each window's end, the firmware starts the next four-second window if requests remain and spaces are still available; otherwise it closes the servo. Queue counts are published as `pending_vehicles`, shown on the LCD and Remote Operations panel, and reported in Serial Monitor messages.
 
 The Python engine makes the corresponding decision:
 
@@ -88,7 +90,7 @@ def decide_barrier(self, authorized_entry: bool) -> dict[str, str]:
     return {"command": "open", "reason": "authorized_entry_with_space"}
 ```
 
-The dashboard API exposes `GET /api/state`, `GET /api/events`, and `GET /api/forecast`; `POST /api/what-if`; and `POST /api/commands/gate` and `/api/commands/slot`. Gate controls are disabled when no fresh ESP32 state has arrived, and the API also rejects such commands. When the device is online, controls wait for the ESP32's matching event and show an explicit no-acknowledgment message if it runs older firmware. The barrier summary is derived from the latest reported device state rather than a fixed unauthorized-entry decision. The hourly chart marks actual hourly samples, including a single initial sample. Start the local application with:
+The dashboard API exposes `GET /api/state`, `GET /api/events`, and `GET /api/forecast`; `POST /api/what-if`; and `POST /api/commands/gate` and `/api/commands/slot`. Remote Operations displays the active countdown, queued vehicle count, and currently free slots; free slots are suggestions, not reservations. An authorized open command may represent one to six vehicles, but cannot exceed current availability. Gate controls are disabled when no fresh ESP32 state has arrived, and the API also rejects such commands. When the device is online, controls wait for the ESP32's matching event and show an explicit no-acknowledgment message if it runs older firmware or fails to confirm the requested batch size. The barrier summary is derived from the latest reported device state rather than a fixed unauthorized-entry decision. The hourly chart marks actual hourly samples, including a single initial sample. Start the local application with:
 
 ```text
 python3 -m pip install -r requirements.txt

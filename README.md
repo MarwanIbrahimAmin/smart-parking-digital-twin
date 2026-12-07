@@ -78,6 +78,8 @@ Leave the terminal running while you use the dashboard. The server starts the MQ
 
 - Press a blue slot button in Wokwi to toggle that space between free and occupied. The dashboard and LCD should update.
 - Press the yellow entry button to simulate an authorized entry. The barrier opens only when a space is available.
+- Each authorized request gets a four-second opening window. Additional authorized arrivals while the barrier is open are queued and receive their own consecutive four-second window; the barrier closes immediately if the lot becomes full.
+- In **Remote Operations**, choose the number of arriving cars (up to six and no more than the current free-space count) before admitting them. The panel shows the active gate window, queued cars, and currently free slots; free slots are suggestions, so update occupancy separately when a car parks.
 - Use the dashboard's map, event list, forecast, and what-if controls to explore the model.
 - Stop the Python server with **Ctrl+C** when finished. Deactivate the virtual environment with `deactivate`.
 
@@ -93,14 +95,16 @@ In another terminal, for example:
 
 ```bash
 python mqtt_bridge.py --command gate-open --authorized
+python mqtt_bridge.py --command gate-open --authorized --vehicles 3
 python mqtt_bridge.py --command gate-close
 ```
 
-Do not run the standalone bridge at the same time as the dashboard server; the dashboard server already runs a bridge.
+The three-vehicle example requires at least three free spaces. Do not run the standalone bridge at the same time as the dashboard server; the dashboard server already runs a bridge.
 
 ## Troubleshooting
 
 - **Dashboard shows no fresh ESP32 state:** Make sure the Wokwi simulation is running, both sides use the same topic prefix, and the computer has internet access.
+- **Connection is slow or keeps retrying:** Check the ESP32 Serial Monitor for separate WiFi and MQTT status messages, then check the dashboard terminal for broker connection/subscription errors. Wokwi and the public HiveMQ broker require internet access and may be temporarily unavailable; the firmware and bridge retry automatically.
 - **Wokwi reports missing libraries:** Add each entry from `libraries.txt` through Wokwi's Library Manager, then restart the simulation.
 - **The dashboard server will not start:** Confirm the virtual environment is active and rerun `python -m pip install -r requirements.txt`.
 
