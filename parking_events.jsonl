@@ -300,3 +300,24 @@
 {"barrier": "closed", "device_ms": 62131, "occupied": true, "pending_vehicles": 0, "received_at": "2026-12-14T23:45:00.454535+00:00", "slot": 5, "type": "entry", "window_seconds_remaining": 0}
 {"barrier": "closed", "device_ms": 79377, "occupied": false, "pending_vehicles": 0, "received_at": "2026-12-14T23:45:28.694359+00:00", "slot": 5, "type": "exit", "window_seconds_remaining": 0}
 {"barrier": "closed", "device_ms": 85950, "occupied": false, "pending_vehicles": 0, "received_at": "2026-12-14T23:45:40.125534+00:00", "slot": 1, "type": "exit", "window_seconds_remaining": 0}
+{"barrier": "closed", "device_ms": 121134, "occupied": true, "pending_vehicles": 0, "received_at": "2026-12-14T23:54:31.644208+00:00", "slot": 1, "type": "entry", "window_seconds_remaining": 0}
+{"barrier": "closed", "device_ms": 122132, "occupied": false, "pending_vehicles": 0, "received_at": "2026-12-14T23:54:33.384316+00:00", "slot": 1, "type": "exit", "window_seconds_remaining": 0}
+{"barrier": "closed", "device_ms": 122491, "occupied": true, "pending_vehicles": 0, "received_at": "2026-12-14T23:54:34.185396+00:00", "slot": 2, "type": "entry", "window_seconds_remaining": 0}
+{"barrier": "closed", "device_ms": 122761, "occupied": false, "pending_vehicles": 0, "received_at": "2026-12-14T23:54:34.871212+00:00", "slot": 2, "type": "exit", "window_seconds_remaining": 0}
+{"barrier": "closed", "device_ms": 123164, "occupied": true, "pending_vehicles": 0, "received_at": "2026-12-14T23:54:35.764332+00:00", "slot": 3, "type": "entry", "window_seconds_remaining": 0}
+{"barrier": "closed", "device_ms": 124163, "occupied": false, "pending_vehicles": 0, "received_at": "2026-12-14T23:54:37.574134+00:00", "slot": 3, "type": "exit", "window_seconds_remaining": 0}
+{"barrier": "closed", "device_ms": 125865, "occupied": true, "pending_vehicles": 0, "received_at": "2026-12-14T23:54:40.605692+00:00", "slot": 6, "type": "entry", "window_seconds_remaining": 0}
+{"barrier": "closed", "device_ms": 126233, "occupied": false, "pending_vehicles": 0, "received_at": "2026-12-14T23:54:41.535140+00:00", "slot": 6, "type": "exit", "window_seconds_remaining": 0}
+{"barrier": "closed", "device_ms": 126665, "occupied": true, "pending_vehicles": 0, "received_at": "2026-12-14T23:54:42.577090+00:00", "slot": 5, "type": "entry", "window_seconds_remaining": 0}
+{"barrier": "closed", "device_ms": 127165, "occupied": false, "pending_vehicles": 0, "received_at": "2026-12-14T23:54:43.724612+00:00", "slot": 5, "type": "exit", "window_seconds_remaining": 0}
+{"barrier": "closed", "device_ms": 127699, "occupied": true, "pending_vehicles": 0, "received_at": "2026-12-14T23:54:44.964160+00:00", "slot": 4, "type": "entry", "window_seconds_remaining": 0}
+{"barrier": "closed", "device_ms": 128199, "occupied": false, "pending_vehicles": 0, "received_at": "2026-12-14T23:54:46.264448+00:00", "slot": 4, "type": "exit", "window_seconds_remaining": 0}
+{"barrier": "open", "device_ms": 129982, "pending_vehicles": 0, "received_at": "2026-12-14T23:54:49.834517+00:00", "request_id": "0a47524f8d6d4b65807ed782f146a1ad", "type": "remote_gate_open", "window_seconds_remaining": 4}
+{"barrier": "open", "device_ms": 133009, "pending_vehicles": 3, "received_at": "2026-12-14T23:54:55.325106+00:00", "request_id": "a80b3dcb94f940fcb085d4f3eb36d066", "type": "remote_gate_open", "window_seconds_remaining": 1}
+{"barrier": "open", "device_ms": 134007, "pending_vehicles": 2, "received_at": "2026-12-14T23:54:57.424153+00:00", "type": "barrier_next_vehicle_window", "window_seconds_remaining": 4}
+{"barrier": "open", "device_ms": 138010, "pending_vehicles": 1, "received_at": "2026-12-14T23:55:04.174569+00:00", "type": "barrier_next_vehicle_window", "window_seconds_remaining": 4}
+{"barrier": "open", "device_ms": 142012, "pending_vehicles": 0, "received_at": "2026-12-14T23:55:11.236243+00:00", "type": "barrier_next_vehicle_window", "window_seconds_remaining": 4}
+{"barrier": "open", "device_ms": 143580, "occupied": true, "pending_vehicles": 0, "received_at": "2026-12-14T23:55:14.265191+00:00", "slot": 1, "type": "entry", "window_seconds_remaining": 3}
+{"barrier": "closed", "device_ms": 146018, "pending_vehicles": 0, "received_at": "2026-12-14T23:55:18.807672+00:00", "type": "barrier_closed", "window_seconds_remaining": 0}
+{"barrier": "closed", "device_ms": 165534, "occupied": true, "pending_vehicles": 0, "received_at": "2026-12-14T23:55:52.615973+00:00", "slot": 2, "type": "entry", "window_seconds_remaining": 0}
+{"barrier": "closed", "device_ms": 6463, "occupied": true, "pending_vehicles": 0, "received_at": "2026-12-14T23:55:52.835473+00:00", "slot": 2, "type": "entry", "window_seconds_remaining": 0}

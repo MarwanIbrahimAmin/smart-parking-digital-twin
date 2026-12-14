@@ -13,14 +13,11 @@
  *
  * HC-SR04 slot sensors (S1-S6):
  *   TRIG: GPIO25 (S1-S2), GPIO26 (S3-S4), GPIO14 (S5-S6)
- *   ECHO: GPIO36(VP), 39(VN), 34, 35, 32, 33 (input-only pins 34-39 used for ECHO)
- * RFID RC522 (SPI VSPI): SCK=18, MISO=19, MOSI=23, SDA(SS)=5, RST=4
- * 74HC595 shift registers (12 slot LEDs g1-g6, r1-r6): DS=13, SHCP=16, STCP=17
- * Servo signal: GPIO27. LCD I2C: SDA=GPIO21, SCL=GPIO22, address=0x27.
- * Boot-strapping pins GPIO0, GPIO2, GPIO12, GPIO15 are left unused.
- *
- * MQTT uses the unauthenticated public broker only for demos;
- * use a private, authenticated broker before connecting real equipment.
+ *   ECHO: GPIO36(VP), 39(VN), 34, 35, 32, 33 (input-only pins 34-39 for ECHO)
+ * RFID RC522 (VSPI): SCK=18, MISO=19, MOSI=23, SDA(SS)=5, RST=4
+ * 74HC595 LEDs (g1-g6, r1-r6): DS=13, SHCP=16, STCP=17
+ * Servo: GPIO27 | LCD I2C (0x27): SDA=21, SCL=22
+ * Boot-strapping pins GPIO0, GPIO2, GPIO12, GPIO15 are unused.
  */
 
 static const uint8_t TRIG_PINS[6] = {25, 25, 26, 26, 14, 14};
@@ -32,56 +29,54 @@ static const uint8_t RFID_SS_PIN = 5;
 static const uint8_t RFID_RST_PIN = 4;
 static const uint8_t SERVO_PIN = 27;
 
-// Keep this topic prefix identical to mqtt_bridge.py; use a unique suffix on public brokers.
 static const char *WIFI_SSID = "Wokwi-GUEST";
 static const char *WIFI_PASSWORD = "";
 static const char *MQTT_HOST = "broker.hivemq.com";
 static const uint16_t MQTT_PORT = 1883;
 static const char *TOPIC_PREFIX = "smartparking/wokwi/lot6-2c91a7";
+
 static const unsigned long STATE_INTERVAL_MS = 15000;
-static const unsigned long WIFI_CONNECT_TIMEOUT_MS = 20000;
-static const unsigned long WIFI_RETRY_DELAY_MS = 5000;
-static const unsigned long MQTT_RETRY_DELAY_MS = 5000;
+static const unsigned long WIFI_RETRY_MS = 5000;
+static const unsigned long WIFI_TIMEOUT_MS = 20000;
+static const unsigned long MQTT_RETRY_MS = 5000;
 static const unsigned long VEHICLE_WINDOW_MS = 4000;
-static const unsigned long SENSOR_POLL_INTERVAL_MS = 60;
+static const unsigned long SENSOR_POLL_MS = 60;
 static const unsigned long ULTRASONIC_TIMEOUT_US = 15000UL;
 static const unsigned long RFID_COOLDOWN_MS = 2000;
-static const float OCCUPIED_THRESHOLD_CM = 20.0f;
-static const uint8_t SENSOR_DEBOUNCE_SAMPLES = 2;
-static const uint8_t MAX_VEHICLES_PER_REQUEST = 6;
+static const float OCCUPIED_CM = 20.0f;
+static const uint8_t DEBOUNCE_SAMPLES = 2;
+static const uint8_t MAX_VEHICLES = 6;
 
 // Wokwi MFRC522 default Blue Card (01:02:03:04) and Green Card (11:22:33:44)
 static const uint8_t AUTHORIZED_UIDS[][4] = {
     {0x01, 0x02, 0x03, 0x04},
     {0x11, 0x22, 0x33, 0x44},
 };
-static const size_t AUTHORIZED_UID_COUNT =
-    sizeof(AUTHORIZED_UIDS) / sizeof(AUTHORIZED_UIDS[0]);
 
-static bool slotOccupied[6];
-static bool sensorOccupied[6];
-static bool sensorCandidate[6];
-static uint8_t sensorStableCount[6];
-static bool slotManualOverride[6];
+struct SlotState {
+  bool occupied;
+  bool sensorOccupied;
+  bool candidate;
+  bool manualOverride;
+  uint8_t stableCount;
+};
+
+static SlotState slots[6];
 static uint8_t nextSensorSlot = 0;
 static unsigned long lastSensorPollAt = 0;
 static unsigned long lastRfidScanAt = 0;
-static uint16_t pendingVehicleCount = 0;
-static unsigned long nextWiFiAttemptAt = 0;
-static unsigned long wifiConnectStartedAt = 0;
-static unsigned long nextMqttAttemptAt = 0;
+static unsigned long nextWiFiAt = 0;
+static unsigned long wifiStartedAt = 0;
+static unsigned long nextMqttAt = 0;
 static unsigned long barrierCloseAt = 0;
-static unsigned long lastStatePublishAt = 0;
-static uint32_t wifiAttemptCount = 0;
-static uint32_t mqttAttemptCount = 0;
-static wl_status_t lastWiFiStatus = WL_IDLE_STATUS;
-static bool wifiConnectInProgress = false;
-static bool mqttConnectionEstablished = false;
+static unsigned long lastStateAt = 0;
+static bool wifiConnecting = false;
+static bool wifiWasConnected = false;
+static bool mqttWasConnected = false;
 static bool barrierOpen = false;
-static bool lcdNeedsUpdate = true;
-static char stateTopic[96];
-static char eventTopic[96];
-static char commandTopic[96];
+static bool lcdDirty = true;
+static uint16_t pendingVehicles = 0;
+static char stateTopic[96], eventTopic[96], commandTopic[96];
 
 WiFiClient wifiClient;
 PubSubClient mqttClient(wifiClient);
@@ -89,69 +84,25 @@ Servo barrierServo;
 LiquidCrystal_I2C lcd(0x27, 16, 2);
 MFRC522 rfid(RFID_SS_PIN, RFID_RST_PIN);
 
-const char *wifiStatusName(wl_status_t status) {
-  switch (status) {
-    case WL_NO_SSID_AVAIL: return "SSID not found";
-    case WL_SCAN_COMPLETED: return "scan completed";
-    case WL_CONNECTED: return "connected";
-    case WL_CONNECT_FAILED: return "connection failed";
-    case WL_CONNECTION_LOST: return "connection lost";
-    case WL_DISCONNECTED: return "disconnected";
-    case WL_IDLE_STATUS: return "idle";
-    default: return "unknown WiFi status";
+uint8_t availableSpaces() {
+  uint8_t freeCount = 0;
+  for (uint8_t i = 0; i < 6; i++) {
+    if (!slots[i].occupied) freeCount++;
   }
-}
-
-const char *mqttStateName(int state) {
-  switch (state) {
-    case MQTT_CONNECTION_TIMEOUT: return "connection timed out";
-    case MQTT_CONNECTION_LOST: return "connection lost";
-    case MQTT_CONNECT_FAILED: return "TCP connection failed";
-    case MQTT_DISCONNECTED: return "disconnected";
-    case MQTT_CONNECTED: return "connected";
-    case MQTT_CONNECT_BAD_PROTOCOL: return "unsupported MQTT protocol";
-    case MQTT_CONNECT_BAD_CLIENT_ID: return "client ID rejected";
-    case MQTT_CONNECT_UNAVAILABLE: return "broker unavailable";
-    case MQTT_CONNECT_BAD_CREDENTIALS: return "bad credentials";
-    case MQTT_CONNECT_UNAUTHORIZED: return "not authorized";
-    default: return "unknown MQTT error";
-  }
-}
-
-void logWiFiStatus(wl_status_t status) {
-  if (status == lastWiFiStatus) return;
-  lastWiFiStatus = status;
-  Serial.print("WiFi status: ");
-  Serial.print(wifiStatusName(status));
-  Serial.print(" (");
-  Serial.print(static_cast<int>(status));
-  Serial.println(")");
+  return freeCount;
 }
 
 uint8_t windowSecondsRemaining() {
   if (!barrierOpen) return 0;
-  long remainingMs = static_cast<long>(barrierCloseAt - millis());
-  if (remainingMs <= 0) return 0;
-  return static_cast<uint8_t>((remainingMs + 999) / 1000);
-}
-
-uint8_t availableSpaces() {
-  uint8_t available = 0;
-  for (uint8_t i = 0; i < 6; i++) {
-    if (!slotOccupied[i]) available++;
-  }
-  return available;
+  long remaining = static_cast<long>(barrierCloseAt - millis());
+  return remaining <= 0 ? 0 : static_cast<uint8_t>((remaining + 999) / 1000);
 }
 
 void updateSlotLEDs() {
-  uint8_t greenBits = 0;
-  uint8_t redBits = 0;
+  uint8_t greenBits = 0, redBits = 0;
   for (uint8_t i = 0; i < 6; i++) {
-    if (slotOccupied[i]) {
-      redBits |= (1 << i);
-    } else {
-      greenBits |= (1 << i);
-    }
+    if (slots[i].occupied) redBits |= (1 << i);
+    else greenBits |= (1 << i);
   }
   digitalWrite(SR_LATCH_PIN, LOW);
   shiftOut(SR_DATA_PIN, SR_CLOCK_PIN, MSBFIRST, redBits);
@@ -159,204 +110,120 @@ void updateSlotLEDs() {
   digitalWrite(SR_LATCH_PIN, HIGH);
 }
 
-float measureSlotDistanceCm(uint8_t slot) {
-  digitalWrite(TRIG_PINS[slot], LOW);
-  delayMicroseconds(2);
-  digitalWrite(TRIG_PINS[slot], HIGH);
-  delayMicroseconds(10);
-  digitalWrite(TRIG_PINS[slot], LOW);
-
-  unsigned long durationUs = pulseIn(ECHO_PINS[slot], HIGH, ULTRASONIC_TIMEOUT_US);
-  if (durationUs == 0) {
-    return 999.0f;
-  }
-  return durationUs * 0.0343f * 0.5f;
-}
-
-bool isAuthorizedUid(const MFRC522::Uid &uid) {
-  if (uid.size != 4) return false;
-  for (size_t i = 0; i < AUTHORIZED_UID_COUNT; i++) {
-    if (memcmp(uid.uidByte, AUTHORIZED_UIDS[i], 4) == 0) {
-      return true;
-    }
-  }
-  return false;
-}
-
 void updateLCD() {
-  uint8_t available = availableSpaces();
+  uint8_t avail = availableSpaces();
   lcd.clear();
   lcd.setCursor(0, 0);
-  lcd.print("Available: ");
-  lcd.print(available);
-  lcd.print("/6");
+  lcd.printf("Available: %u/6", avail);
   lcd.setCursor(0, 1);
-  if (barrierOpen && pendingVehicleCount > 0) {
-    lcd.print("Next cars: ");
-    lcd.print(pendingVehicleCount);
+  if (barrierOpen && pendingVehicles > 0) {
+    lcd.printf("Next cars: %u", pendingVehicles);
   } else if (barrierOpen) {
     lcd.print("GATE OPEN");
-  } else if (available == 0) {
+  } else if (avail == 0) {
     lcd.print("LOT FULL");
   } else {
-    lcd.print("Spaces: ");
-    lcd.print(available);
+    lcd.printf("Spaces: %u", avail);
+  }
+}
+
+void publishJson(const char *topic, JsonDocument &doc, bool retained) {
+  if (!mqttClient.connected()) return;
+  char payload[320];
+  size_t len = serializeJson(doc, payload, sizeof(payload));
+  if (len == 0 || !mqttClient.publish(topic, payload, retained)) {
+    Serial.printf("MQTT publish failed (%s) rc=%d\n", topic, mqttClient.state());
   }
 }
 
 void publishState() {
-  if (!mqttClient.connected()) return;
-
-  StaticJsonDocument<320> document;
-  JsonArray slots = document["slots"].to<JsonArray>();
-  for (uint8_t i = 0; i < 6; i++) {
-    slots.add(slotOccupied[i]);
-  }
-  uint8_t available = availableSpaces();
-  document["available"] = available;
-  document["occupied_count"] = 6 - available;
-  document["full"] = available == 0;
-  document["barrier"] = barrierOpen ? "open" : "closed";
-  document["pending_vehicles"] = pendingVehicleCount;
-  document["window_seconds_remaining"] = windowSecondsRemaining();
-  document["device_ms"] = millis();
-
-  char payload[320];
-  size_t length = serializeJson(document, payload, sizeof(payload));
-  if (length == 0 || !mqttClient.publish(stateTopic, payload, true)) {
-    Serial.print("MQTT state publish failed for ");
-    Serial.print(stateTopic);
-    Serial.print("; state=");
-    Serial.print(mqttClient.state());
-    Serial.print(" (");
-    Serial.print(mqttStateName(mqttClient.state()));
-    Serial.println(")");
-  }
+  StaticJsonDocument<320> doc;
+  JsonArray arr = doc["slots"].to<JsonArray>();
+  for (uint8_t i = 0; i < 6; i++) arr.add(slots[i].occupied);
+  uint8_t avail = availableSpaces();
+  doc["available"] = avail;
+  doc["occupied_count"] = 6 - avail;
+  doc["full"] = (avail == 0);
+  doc["barrier"] = barrierOpen ? "open" : "closed";
+  doc["pending_vehicles"] = pendingVehicles;
+  doc["window_seconds_remaining"] = windowSecondsRemaining();
+  doc["device_ms"] = millis();
+  publishJson(stateTopic, doc, true);
 }
 
-void publishEvent(
-    const char *type,
-    int slot = -1,
-    const char *requestId = nullptr) {
-  if (!mqttClient.connected()) return;
-
-  StaticJsonDocument<256> document;
-  document["type"] = type;
-  document["device_ms"] = millis();
-  if (requestId != nullptr && requestId[0] != '\0') {
-    document["request_id"] = requestId;
-  }
+void publishEvent(const char *type, int slot = -1, const char *requestId = nullptr) {
+  StaticJsonDocument<256> doc;
+  doc["type"] = type;
+  doc["device_ms"] = millis();
+  if (requestId && requestId[0] != '\0') doc["request_id"] = requestId;
   if (slot >= 0) {
-    document["slot"] = slot + 1;
-    document["occupied"] = slotOccupied[slot];
+    doc["slot"] = slot + 1;
+    doc["occupied"] = slots[slot].occupied;
   }
-  document["barrier"] = barrierOpen ? "open" : "closed";
-  document["pending_vehicles"] = pendingVehicleCount;
-  document["window_seconds_remaining"] = windowSecondsRemaining();
-
-  char payload[256];
-  size_t length = serializeJson(document, payload, sizeof(payload));
-  if (length == 0 || !mqttClient.publish(eventTopic, payload)) {
-    Serial.print("MQTT event publish failed for ");
-    Serial.print(eventTopic);
-    Serial.print("; state=");
-    Serial.print(mqttClient.state());
-    Serial.print(" (");
-    Serial.print(mqttStateName(mqttClient.state()));
-    Serial.println(")");
-  }
+  doc["barrier"] = barrierOpen ? "open" : "closed";
+  doc["pending_vehicles"] = pendingVehicles;
+  doc["window_seconds_remaining"] = windowSecondsRemaining();
+  publishJson(eventTopic, doc, false);
 }
 
-void setBarrier(
-    bool open,
-    const char *eventType,
-    const char *requestId = nullptr) {
+void setBarrier(bool open, const char *eventType, const char *requestId = nullptr) {
   if (open && availableSpaces() == 0) {
     open = false;
     eventType = "entry_denied_full";
   }
-  if (barrierOpen == open) {
-    // Reassert the physical position even when the reported state already matches.
-    barrierServo.write(open ? 90 : 0);
-    if (!open) {
-      pendingVehicleCount = 0;
-      barrierCloseAt = 0;
-    }
-    lcdNeedsUpdate = true;
-    publishEvent(eventType, -1, requestId);
-    publishState();
-    return;
-  }
-
+  bool changed = (barrierOpen != open);
   barrierOpen = open;
   barrierServo.write(open ? 90 : 0);
   if (open) {
-    barrierCloseAt = millis() + VEHICLE_WINDOW_MS;
+    if (changed) barrierCloseAt = millis() + VEHICLE_WINDOW_MS;
   } else {
     barrierCloseAt = 0;
-    pendingVehicleCount = 0;
+    pendingVehicles = 0;
   }
-  lcdNeedsUpdate = true;
-  Serial.print("Barrier ");
-  Serial.println(open ? "opened" : "closed");
+  lcdDirty = true;
+  if (changed) Serial.printf("Barrier %s\n", open ? "opened" : "closed");
   publishEvent(eventType, -1, requestId);
   publishState();
 }
 
-void requestBarrierOpen(
-    const char *eventType,
-    const char *requestId = nullptr,
-    int vehicleCount = 1) {
-  if (vehicleCount < 1 || vehicleCount > MAX_VEHICLES_PER_REQUEST) {
-    publishEvent("entry_denied_invalid_vehicle_count", -1, requestId);
-    publishState();
-    Serial.println("Entry denied: vehicle count must be between 1 and 6");
-    return;
-  }
+void denyEntry(const char *eventType, const char *requestId, const char *reason) {
+  publishEvent(eventType, -1, requestId);
+  publishState();
+  Serial.println(reason);
+}
 
-  uint8_t available = availableSpaces();
-  if (available == 0) {
-    publishEvent("entry_denied_full", -1, requestId);
-    publishState();
-    Serial.println("Entry denied: lot full");
+void requestBarrierOpen(const char *eventType, const char *requestId = nullptr, int count = 1) {
+  if (count < 1 || count > MAX_VEHICLES) {
+    denyEntry("entry_denied_invalid_vehicle_count", requestId, "Entry denied: count must be 1-6");
     return;
   }
-  if (vehicleCount > available) {
-    publishEvent("entry_denied_insufficient_spaces", -1, requestId);
-    publishState();
-    Serial.print("Entry denied: requested ");
-    Serial.print(vehicleCount);
-    Serial.print(" vehicles, but only ");
-    Serial.print(available);
-    Serial.println(" spaces are available");
+  uint8_t avail = availableSpaces();
+  if (avail == 0) {
+    denyEntry("entry_denied_full", requestId, "Entry denied: lot full");
     return;
   }
-
+  if (count > avail) {
+    denyEntry("entry_denied_insufficient_spaces", requestId, "Entry denied: insufficient spaces");
+    return;
+  }
   if (barrierOpen) {
-    pendingVehicleCount += static_cast<uint16_t>(vehicleCount);
-    const char *queuedEventType =
-        strcmp(eventType, "remote_gate_open") == 0
-            ? "remote_gate_open"
-            : "authorized_entry_queued";
-    publishEvent(queuedEventType, -1, requestId);
+    pendingVehicles += static_cast<uint16_t>(count);
+    const char *evt = strcmp(eventType, "remote_gate_open") == 0
+                          ? "remote_gate_open"
+                          : "authorized_entry_queued";
+    publishEvent(evt, -1, requestId);
     publishState();
-    lcdNeedsUpdate = true;
-    Serial.print("Authorized vehicles queued: ");
-    Serial.print(vehicleCount);
-    Serial.print("; pending windows: ");
-    Serial.println(pendingVehicleCount);
+    lcdDirty = true;
+    Serial.printf("Queued +%d vehicle(s); pending=%u\n", count, pendingVehicles);
     return;
   }
-
-  pendingVehicleCount = static_cast<uint16_t>(vehicleCount - 1);
-  Serial.print("Authorized request accepted: ");
-  Serial.print(vehicleCount);
-  Serial.println(" vehicle(s); opening one 4-second window per vehicle");
+  pendingVehicles = static_cast<uint16_t>(count - 1);
+  Serial.printf("Accepted %d vehicle(s); opening 4s window\n", count);
   setBarrier(true, eventType, requestId);
 }
 
 void publishOccupancyChange(uint8_t slot) {
-  publishEvent(slotOccupied[slot] ? "entry" : "exit", slot);
+  publishEvent(slots[slot].occupied ? "entry" : "exit", slot);
   if (barrierOpen && availableSpaces() == 0) {
     setBarrier(false, "barrier_closed_full");
   } else {
@@ -366,197 +233,143 @@ void publishOccupancyChange(uint8_t slot) {
 
 void onMqttMessage(char *topic, byte *payload, unsigned int length) {
   (void)topic;
-  StaticJsonDocument<192> document;
-  DeserializationError error = deserializeJson(document, payload, length);
-  if (error) {
-    Serial.print("Invalid MQTT command: ");
-    Serial.println(error.c_str());
+  StaticJsonDocument<192> doc;
+  DeserializationError err = deserializeJson(doc, payload, length);
+  if (err) {
+    Serial.printf("Invalid MQTT JSON: %s\n", err.c_str());
     return;
   }
+  const char *action = doc["action"] | "";
+  const char *requestId = doc["request_id"] | "";
+  Serial.printf("MQTT cmd: action=%s request_id=%s\n", action, requestId);
 
-  const char *action = document["action"] | "";
-  const char *requestId = document["request_id"] | "";
-  Serial.print("MQTT command received: action=");
-  Serial.print(action);
-  if (requestId[0] != '\0') {
-    Serial.print(", request_id=");
-    Serial.print(requestId);
-  }
-  Serial.println();
   if (strcmp(action, "gate_close") == 0) {
     setBarrier(false, "remote_gate_close", requestId);
-    return;
-  }
-  if (strcmp(action, "gate_open") == 0) {
-    if (!(document["authorized"] | false)) {
-      publishEvent("entry_denied_unauthorized", -1, requestId);
-      publishState();
-      Serial.println("Entry denied: unauthorized gate-open request");
+  } else if (strcmp(action, "gate_open") == 0) {
+    if (!(doc["authorized"] | false)) {
+      denyEntry("entry_denied_unauthorized", requestId, "Entry denied: unauthorized");
       return;
     }
-    JsonVariantConst vehicleValue = document["vehicles"];
-    int vehicleCount = 1;
-    if (!vehicleValue.isNull()) {
-      vehicleCount = vehicleValue.is<int>() ? vehicleValue.as<int>() : 0;
-    }
-    requestBarrierOpen("remote_gate_open", requestId, vehicleCount);
-    return;
-  }
-  if (strcmp(action, "set_slot") == 0) {
-    int slot = document["slot"] | 0;
-    if (slot < 1 || slot > 6 || !document["occupied"].is<bool>()) {
+    JsonVariantConst v = doc["vehicles"];
+    int count = v.isNull() ? 1 : (v.is<int>() ? v.as<int>() : 0);
+    requestBarrierOpen("remote_gate_open", requestId, count);
+  } else if (strcmp(action, "set_slot") == 0) {
+    int slot = doc["slot"] | 0;
+    if (slot < 1 || slot > 6 || !doc["occupied"].is<bool>()) {
       Serial.println("Invalid set_slot command");
       return;
     }
-    uint8_t index = static_cast<uint8_t>(slot - 1);
-    bool occupied = document["occupied"].as<bool>();
-    bool changed = slotOccupied[index] != occupied;
-    slotOccupied[index] = occupied;
-    slotManualOverride[index] = (occupied != sensorOccupied[index]);
+    uint8_t idx = static_cast<uint8_t>(slot - 1);
+    bool occ = doc["occupied"].as<bool>();
+    bool changed = (slots[idx].occupied != occ);
+    slots[idx].occupied = occ;
+    slots[idx].manualOverride = (occ != slots[idx].sensorOccupied);
     updateSlotLEDs();
-    lcdNeedsUpdate = true;
-    if (changed) {
-      publishOccupancyChange(index);
-    } else {
-      publishState();
-    }
-    return;
+    lcdDirty = true;
+    if (changed) publishOccupancyChange(idx);
+    else publishState();
+  } else {
+    Serial.println("Unsupported MQTT command");
   }
-
-  Serial.println("Unsupported MQTT command");
 }
 
-void connectWiFi() {
+void maintainWiFi(unsigned long now) {
   wl_status_t status = WiFi.status();
-  logWiFiStatus(status);
   if (status == WL_CONNECTED) {
-    if (wifiConnectInProgress) {
-      wifiConnectInProgress = false;
-      Serial.println("WiFi connected successfully");
+    if (!wifiWasConnected) {
+      wifiWasConnected = true;
+      wifiConnecting = false;
       Serial.print("WiFi connected, IP: ");
       Serial.println(WiFi.localIP());
     }
     return;
   }
-  if (wifiConnectInProgress) {
-    bool failedEarly =
-        status == WL_NO_SSID_AVAIL ||
-        status == WL_CONNECT_FAILED ||
-        status == WL_CONNECTION_LOST;
-    if (!failedEarly &&
-        millis() - wifiConnectStartedAt < WIFI_CONNECT_TIMEOUT_MS) {
-      return;
-    }
-    Serial.print("WiFi attempt #");
-    Serial.print(wifiAttemptCount);
-    Serial.print(failedEarly ? " failed" : " timed out after ");
-    if (!failedEarly) {
-      Serial.print(WIFI_CONNECT_TIMEOUT_MS / 1000);
-      Serial.print(" seconds");
-    }
-    Serial.print("; status=");
-    Serial.print(wifiStatusName(status));
-    Serial.print(" (");
-    Serial.print(static_cast<int>(status));
-    Serial.println(")");
+  wifiWasConnected = false;
+  if (wifiConnecting) {
+    bool failed = (status == WL_NO_SSID_AVAIL || status == WL_CONNECT_FAILED ||
+                   status == WL_CONNECTION_LOST);
+    if (!failed && now - wifiStartedAt < WIFI_TIMEOUT_MS) return;
+    Serial.printf("WiFi connect %s (status=%d)\n", failed ? "failed" : "timed out", status);
     WiFi.disconnect();
-    wifiConnectInProgress = false;
-    nextWiFiAttemptAt = millis() + WIFI_RETRY_DELAY_MS;
+    wifiConnecting = false;
+    nextWiFiAt = now + WIFI_RETRY_MS;
     return;
   }
-  if (static_cast<long>(millis() - nextWiFiAttemptAt) < 0) return;
+  if (static_cast<long>(now - nextWiFiAt) < 0) return;
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
   WiFi.setSleep(false);
-  wifiAttemptCount++;
-  Serial.print("Starting WiFi attempt #");
-  Serial.print(wifiAttemptCount);
-  Serial.print(" for SSID ");
-  Serial.println(WIFI_SSID);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD, 6);
-  wifiConnectStartedAt = millis();
-  wifiConnectInProgress = true;
+  wifiStartedAt = now;
+  wifiConnecting = true;
+  Serial.printf("Connecting WiFi (%s)...\n", WIFI_SSID);
 }
 
-void connectMqtt() {
-  if (WiFi.status() != WL_CONNECTED || mqttClient.connected()) return;
-  if (static_cast<long>(millis() - nextMqttAttemptAt) < 0) return;
-
-  String clientId = "parking-lot-";
-  clientId += String((uint32_t)(ESP.getEfuseMac() & 0xFFFFFFFF), HEX);
-  clientId += "-";
-  clientId += String((uint32_t)esp_random(), HEX);
-  mqttAttemptCount++;
-  Serial.print("Connecting to MQTT broker ");
-  Serial.print(MQTT_HOST);
-  Serial.print(":");
-  Serial.print(MQTT_PORT);
-  Serial.print(" (attempt #");
-  Serial.print(mqttAttemptCount);
-  Serial.println(")");
-  if (mqttClient.connect(clientId.c_str())) {
-    if (!mqttClient.subscribe(commandTopic, 1)) {
-      Serial.print("MQTT connected, but subscription failed for ");
-      Serial.println(commandTopic);
-      mqttClient.disconnect();
-      nextMqttAttemptAt = millis() + MQTT_RETRY_DELAY_MS;
-      return;
+void maintainMqtt(unsigned long now) {
+  if (WiFi.status() != WL_CONNECTED) return;
+  if (mqttClient.connected()) {
+    mqttClient.loop();
+    if (!mqttClient.connected() && mqttWasConnected) {
+      Serial.printf("MQTT dropped (rc=%d)\n", mqttClient.state());
+      mqttWasConnected = false;
     }
-    mqttConnectionEstablished = true;
-    nextMqttAttemptAt = 0;
+    return;
+  }
+  if (mqttWasConnected) {
+    Serial.printf("MQTT lost (rc=%d)\n", mqttClient.state());
+    mqttWasConnected = false;
+  }
+  if (static_cast<long>(now - nextMqttAt) < 0) return;
+
+  String clientId = "parking-lot-" +
+                    String((uint32_t)(ESP.getEfuseMac() & 0xFFFFFFFF), HEX) +
+                    "-" + String((uint32_t)esp_random(), HEX);
+  if (mqttClient.connect(clientId.c_str()) && mqttClient.subscribe(commandTopic, 1)) {
+    mqttWasConnected = true;
+    nextMqttAt = 0;
     publishState();
-    lastStatePublishAt = millis();
-    Serial.print("MQTT connected and subscribed; commands: ");
-    Serial.println(commandTopic);
+    lastStateAt = now;
+    Serial.printf("MQTT connected; subscribed to %s\n", commandTopic);
   } else {
-    int state = mqttClient.state();
-    mqttConnectionEstablished = false;
-    nextMqttAttemptAt = millis() + MQTT_RETRY_DELAY_MS;
-    Serial.print("MQTT connection failed; state=");
-    Serial.print(state);
-    Serial.print(" (");
-    Serial.print(mqttStateName(state));
-    Serial.print("). Retrying in ");
-    Serial.print(MQTT_RETRY_DELAY_MS / 1000);
-    Serial.println(" seconds.");
+    Serial.printf("MQTT connect failed (rc=%d); retrying\n", mqttClient.state());
+    mqttClient.disconnect();
+    nextMqttAt = now + MQTT_RETRY_MS;
   }
 }
 
 void pollNextUltrasonicSlot(unsigned long now) {
-  if (now - lastSensorPollAt < SENSOR_POLL_INTERVAL_MS) return;
+  if (now - lastSensorPollAt < SENSOR_POLL_MS) return;
   lastSensorPollAt = now;
 
   uint8_t slot = nextSensorSlot;
   nextSensorSlot = (nextSensorSlot + 1) % 6;
 
-  float distanceCm = measureSlotDistanceCm(slot);
-  bool rawOccupied = distanceCm < OCCUPIED_THRESHOLD_CM;
+  digitalWrite(TRIG_PINS[slot], LOW);
+  delayMicroseconds(2);
+  digitalWrite(TRIG_PINS[slot], HIGH);
+  delayMicroseconds(10);
+  digitalWrite(TRIG_PINS[slot], LOW);
 
-  if (rawOccupied == sensorCandidate[slot]) {
-    if (sensorStableCount[slot] < SENSOR_DEBOUNCE_SAMPLES) {
-      sensorStableCount[slot]++;
-    }
+  unsigned long us = pulseIn(ECHO_PINS[slot], HIGH, ULTRASONIC_TIMEOUT_US);
+  float cm = (us == 0) ? 999.0f : (us * 0.0343f * 0.5f);
+  bool raw = (cm < OCCUPIED_CM);
+
+  SlotState &s = slots[slot];
+  if (raw == s.candidate) {
+    if (s.stableCount < DEBOUNCE_SAMPLES) s.stableCount++;
   } else {
-    sensorCandidate[slot] = rawOccupied;
-    sensorStableCount[slot] = 1;
+    s.candidate = raw;
+    s.stableCount = 1;
   }
+  if (s.stableCount < DEBOUNCE_SAMPLES || raw == s.sensorOccupied) return;
 
-  if (sensorStableCount[slot] < SENSOR_DEBOUNCE_SAMPLES) return;
-  if (rawOccupied == sensorOccupied[slot]) return;
-
-  sensorOccupied[slot] = rawOccupied;
-  slotManualOverride[slot] = false;
-  Serial.print("Slot S");
-  Serial.print(slot + 1);
-  Serial.print(" ultrasonic -> ");
-  Serial.print(rawOccupied ? "OCCUPIED" : "FREE");
-  Serial.print(" (");
-  Serial.print(distanceCm, 1);
-  Serial.println(" cm)");
-  if (slotOccupied[slot] != rawOccupied) {
-    slotOccupied[slot] = rawOccupied;
+  s.sensorOccupied = raw;
+  s.manualOverride = false;
+  Serial.printf("Slot S%u -> %s (%.1f cm)\n", slot + 1, raw ? "OCCUPIED" : "FREE", cm);
+  if (s.occupied != raw) {
+    s.occupied = raw;
     updateSlotLEDs();
-    lcdNeedsUpdate = true;
+    lcdDirty = true;
     publishOccupancyChange(slot);
   }
 }
@@ -566,34 +379,33 @@ void pollRfid(unsigned long now) {
   if (!rfid.PICC_IsNewCardPresent() || !rfid.PICC_ReadCardSerial()) return;
 
   lastRfidScanAt = now;
-  Serial.print("RFID UID scanned: ");
-  for (byte i = 0; i < rfid.uid.size; i++) {
-    if (i > 0) Serial.print(":");
-    if (rfid.uid.uidByte[i] < 0x10) Serial.print("0");
-    Serial.print(rfid.uid.uidByte[i], HEX);
+  bool authorized = false;
+  if (rfid.uid.size == 4) {
+    for (const auto &uid : AUTHORIZED_UIDS) {
+      if (memcmp(rfid.uid.uidByte, uid, 4) == 0) {
+        authorized = true;
+        break;
+      }
+    }
   }
-  Serial.println();
+  Serial.print("RFID UID: ");
+  for (byte i = 0; i < rfid.uid.size; i++) {
+    Serial.printf("%s%02X", i ? ":" : "", rfid.uid.uidByte[i]);
+  }
+  Serial.println(authorized ? " (authorized)" : " (denied)");
 
-  bool authorized = isAuthorizedUid(rfid.uid);
   rfid.PICC_HaltA();
   rfid.PCD_StopCrypto1();
 
   if (!authorized) {
-    publishEvent("entry_denied_unauthorized");
-    publishState();
-    Serial.println("Entry denied: unauthorized RFID card");
-    return;
-  }
-
-  if (availableSpaces() > 0) {
+    denyEntry("entry_denied_unauthorized", nullptr, "Entry denied: unauthorized RFID");
+  } else if (availableSpaces() > 0) {
     publishEvent("authorized_entry");
     requestBarrierOpen("barrier_open");
   } else {
-    publishEvent("entry_denied_full");
-    publishState();
+    denyEntry("entry_denied_full", nullptr, "Entry denied: lot full");
     lcd.setCursor(0, 1);
     lcd.print("LOT FULL-STOP    ");
-    Serial.println("Entry denied: lot full");
   }
 }
 
@@ -604,25 +416,18 @@ void setup() {
   pinMode(SR_DATA_PIN, OUTPUT);
   pinMode(SR_CLOCK_PIN, OUTPUT);
   pinMode(SR_LATCH_PIN, OUTPUT);
-
   for (uint8_t i = 0; i < 6; i++) {
     pinMode(TRIG_PINS[i], OUTPUT);
     digitalWrite(TRIG_PINS[i], LOW);
     pinMode(ECHO_PINS[i], INPUT);
-    slotOccupied[i] = false;
-    sensorOccupied[i] = false;
-    sensorCandidate[i] = false;
-    sensorStableCount[i] = 0;
-    slotManualOverride[i] = false;
+    slots[i] = {false, false, false, false, 0};
   }
   updateSlotLEDs();
 
   SPI.begin();
   rfid.PCD_Init();
   rfid.PCD_SetAntennaGain(rfid.RxGain_max);
-  byte rfidVersion = rfid.PCD_ReadRegister(MFRC522::VersionReg);
-  Serial.print("MFRC522 firmware version: 0x");
-  Serial.println(rfidVersion, HEX);
+  Serial.printf("MFRC522 version: 0x%02X\n", rfid.PCD_ReadRegister(MFRC522::VersionReg));
 
   barrierServo.setPeriodHertz(50);
   barrierServo.attach(SERVO_PIN, 500, 2400);
@@ -640,73 +445,43 @@ void setup() {
   mqttClient.setBufferSize(512);
   mqttClient.setSocketTimeout(5);
   mqttClient.setKeepAlive(30);
-  Serial.print("MQTT target: ");
-  Serial.print(MQTT_HOST);
-  Serial.print(":");
-  Serial.print(MQTT_PORT);
-  Serial.print(", topic prefix: ");
-  Serial.println(TOPIC_PREFIX);
 
-  connectWiFi();
-  connectMqtt();
+  unsigned long now = millis();
+  maintainWiFi(now);
+  maintainMqtt(now);
 }
 
 void loop() {
   unsigned long now = millis();
-
-  if (WiFi.status() != WL_CONNECTED) connectWiFi();
-  if (!mqttClient.connected()) {
-    if (mqttConnectionEstablished) {
-      int state = mqttClient.state();
-      Serial.print("MQTT connection lost; state=");
-      Serial.print(state);
-      Serial.print(" (");
-      Serial.print(mqttStateName(state));
-      Serial.println(")");
-      mqttConnectionEstablished = false;
-    }
-    connectMqtt();
-  }
-  if (mqttClient.connected()) {
-    mqttClient.loop();
-    if (!mqttClient.connected() && mqttConnectionEstablished) {
-      int state = mqttClient.state();
-      Serial.print("MQTT connection dropped while processing; state=");
-      Serial.print(state);
-      Serial.print(" (");
-      Serial.print(mqttStateName(state));
-      Serial.println(")");
-      mqttConnectionEstablished = false;
-    }
-  }
-
+  maintainWiFi(now);
+  maintainMqtt(now);
   pollNextUltrasonicSlot(now);
   pollRfid(now);
 
   if (barrierOpen && static_cast<long>(now - barrierCloseAt) >= 0) {
     if (availableSpaces() == 0) {
       setBarrier(false, "barrier_closed_full");
-    } else if (pendingVehicleCount > 0) {
-      pendingVehicleCount--;
-      barrierCloseAt = millis() + VEHICLE_WINDOW_MS;
-      lcdNeedsUpdate = true;
-      Serial.print("Starting next 4-second vehicle window; pending windows: ");
-      Serial.println(pendingVehicleCount);
+    } else if (pendingVehicles > 0) {
+      pendingVehicles--;
+      barrierCloseAt = now + VEHICLE_WINDOW_MS;
+      lcdDirty = true;
+      Serial.printf("Next 4s window; pending=%u\n", pendingVehicles);
       publishEvent("barrier_next_vehicle_window");
       publishState();
     } else {
       setBarrier(false, "barrier_closed");
     }
   }
-  if (lcdNeedsUpdate) {
+
+  if (lcdDirty) {
     updateLCD();
-    lcdNeedsUpdate = false;
+    lcdDirty = false;
   }
-  unsigned long stateInterval =
-      barrierOpen ? 1000 : STATE_INTERVAL_MS;
-  if (now - lastStatePublishAt >= stateInterval) {
+
+  unsigned long interval = barrierOpen ? 1000 : STATE_INTERVAL_MS;
+  if (now - lastStateAt >= interval) {
     publishState();
-    lastStatePublishAt = now;
+    lastStateAt = now;
   }
 
   delay(10);
