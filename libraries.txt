@@ -3,3 +3,4 @@ LiquidCrystal I2C
 ESP32Servo
 PubSubClient
 ArduinoJson
+MFRC522

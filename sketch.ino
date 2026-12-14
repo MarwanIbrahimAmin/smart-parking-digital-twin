@@ -2,31 +2,35 @@
 #include <ArduinoJson.h>
 #include <ESP32Servo.h>
 #include <LiquidCrystal_I2C.h>
+#include <MFRC522.h>
 #include <PubSubClient.h>
+#include <SPI.h>
 #include <WiFi.h>
 #include <stdint.h>
 
 /*
  * Smart Parking Lot Digital Twin
  *
- * Slot buttons: GPIO33, 32, 25, 26, 36, 39.
- * GPIO36 (Wokwi VP), GPIO39 (Wokwi VN), and GPIO35 are input-only; their
- * buttons use external 10k pull-ups.
- * Authorized-entry button (RFID simulation): GPIO35.
- * Servo signal: GPIO18. LCD I2C: SDA=GPIO21, SCL=GPIO22, address=0x27.
- * Each slot has a green FREE LED and a red OCCUPIED LED.
+ * HC-SR04 slot sensors (S1-S6):
+ *   TRIG: GPIO25 (S1-S2), GPIO26 (S3-S4), GPIO14 (S5-S6)
+ *   ECHO: GPIO36(VP), 39(VN), 34, 35, 32, 33 (input-only pins 34-39 used for ECHO)
+ * RFID RC522 (SPI VSPI): SCK=18, MISO=19, MOSI=23, SDA(SS)=5, RST=4
+ * 74HC595 shift registers (12 slot LEDs g1-g6, r1-r6): DS=13, SHCP=16, STCP=17
+ * Servo signal: GPIO27. LCD I2C: SDA=GPIO21, SCL=GPIO22, address=0x27.
+ * Boot-strapping pins GPIO0, GPIO2, GPIO12, GPIO15 are left unused.
  *
- * The buttons substitute for interactive distance sensors and an RFID reader.
- * Press a slot button to toggle its occupancy. Press the yellow entry button
- * to request entry. MQTT uses the unauthenticated public broker only for demos;
+ * MQTT uses the unauthenticated public broker only for demos;
  * use a private, authenticated broker before connecting real equipment.
  */
 
-static const uint8_t SLOT_BUTTON_PINS[] = {33, 32, 25, 26, 36, 39};
-static const uint8_t GREEN_LED_PINS[] = {2, 5, 13, 15, 17, 27};
-static const uint8_t RED_LED_PINS[] = {4, 12, 14, 16, 19, 23};
-static const uint8_t AUTH_BUTTON_PIN = 35;
-static const uint8_t SERVO_PIN = 18;
+static const uint8_t TRIG_PINS[6] = {25, 25, 26, 26, 14, 14};
+static const uint8_t ECHO_PINS[6] = {36, 39, 34, 35, 32, 33};
+static const uint8_t SR_DATA_PIN = 13;
+static const uint8_t SR_CLOCK_PIN = 16;
+static const uint8_t SR_LATCH_PIN = 17;
+static const uint8_t RFID_SS_PIN = 5;
+static const uint8_t RFID_RST_PIN = 4;
+static const uint8_t SERVO_PIN = 27;
 
 // Keep this topic prefix identical to mqtt_bridge.py; use a unique suffix on public brokers.
 static const char *WIFI_SSID = "Wokwi-GUEST";
@@ -39,13 +43,29 @@ static const unsigned long WIFI_CONNECT_TIMEOUT_MS = 20000;
 static const unsigned long WIFI_RETRY_DELAY_MS = 5000;
 static const unsigned long MQTT_RETRY_DELAY_MS = 5000;
 static const unsigned long VEHICLE_WINDOW_MS = 4000;
+static const unsigned long SENSOR_POLL_INTERVAL_MS = 60;
+static const unsigned long ULTRASONIC_TIMEOUT_US = 15000UL;
+static const unsigned long RFID_COOLDOWN_MS = 2000;
+static const float OCCUPIED_THRESHOLD_CM = 20.0f;
+static const uint8_t SENSOR_DEBOUNCE_SAMPLES = 2;
 static const uint8_t MAX_VEHICLES_PER_REQUEST = 6;
 
+// Wokwi MFRC522 default Blue Card (01:02:03:04) and Green Card (11:22:33:44)
+static const uint8_t AUTHORIZED_UIDS[][4] = {
+    {0x01, 0x02, 0x03, 0x04},
+    {0x11, 0x22, 0x33, 0x44},
+};
+static const size_t AUTHORIZED_UID_COUNT =
+    sizeof(AUTHORIZED_UIDS) / sizeof(AUTHORIZED_UIDS[0]);
+
 static bool slotOccupied[6];
-static bool slotLastReading[6];
-static bool authLastReading = true;
-static unsigned long slotDebounceUntil[6];
-static unsigned long authDebounceUntil = 0;
+static bool sensorOccupied[6];
+static bool sensorCandidate[6];
+static uint8_t sensorStableCount[6];
+static bool slotManualOverride[6];
+static uint8_t nextSensorSlot = 0;
+static unsigned long lastSensorPollAt = 0;
+static unsigned long lastRfidScanAt = 0;
 static uint16_t pendingVehicleCount = 0;
 static unsigned long nextWiFiAttemptAt = 0;
 static unsigned long wifiConnectStartedAt = 0;
@@ -67,6 +87,7 @@ WiFiClient wifiClient;
 PubSubClient mqttClient(wifiClient);
 Servo barrierServo;
 LiquidCrystal_I2C lcd(0x27, 16, 2);
+MFRC522 rfid(RFID_SS_PIN, RFID_RST_PIN);
 
 const char *wifiStatusName(wl_status_t status) {
   switch (status) {
@@ -122,9 +143,44 @@ uint8_t availableSpaces() {
   return available;
 }
 
-void setSlotLED(uint8_t slot) {
-  digitalWrite(GREEN_LED_PINS[slot], slotOccupied[slot] ? LOW : HIGH);
-  digitalWrite(RED_LED_PINS[slot], slotOccupied[slot] ? HIGH : LOW);
+void updateSlotLEDs() {
+  uint8_t greenBits = 0;
+  uint8_t redBits = 0;
+  for (uint8_t i = 0; i < 6; i++) {
+    if (slotOccupied[i]) {
+      redBits |= (1 << i);
+    } else {
+      greenBits |= (1 << i);
+    }
+  }
+  digitalWrite(SR_LATCH_PIN, LOW);
+  shiftOut(SR_DATA_PIN, SR_CLOCK_PIN, MSBFIRST, redBits);
+  shiftOut(SR_DATA_PIN, SR_CLOCK_PIN, MSBFIRST, greenBits);
+  digitalWrite(SR_LATCH_PIN, HIGH);
+}
+
+float measureSlotDistanceCm(uint8_t slot) {
+  digitalWrite(TRIG_PINS[slot], LOW);
+  delayMicroseconds(2);
+  digitalWrite(TRIG_PINS[slot], HIGH);
+  delayMicroseconds(10);
+  digitalWrite(TRIG_PINS[slot], LOW);
+
+  unsigned long durationUs = pulseIn(ECHO_PINS[slot], HIGH, ULTRASONIC_TIMEOUT_US);
+  if (durationUs == 0) {
+    return 999.0f;
+  }
+  return durationUs * 0.0343f * 0.5f;
+}
+
+bool isAuthorizedUid(const MFRC522::Uid &uid) {
+  if (uid.size != 4) return false;
+  for (size_t i = 0; i < AUTHORIZED_UID_COUNT; i++) {
+    if (memcmp(uid.uidByte, AUTHORIZED_UIDS[i], 4) == 0) {
+      return true;
+    }
+  }
+  return false;
 }
 
 void updateLCD() {
@@ -320,6 +376,13 @@ void onMqttMessage(char *topic, byte *payload, unsigned int length) {
 
   const char *action = document["action"] | "";
   const char *requestId = document["request_id"] | "";
+  Serial.print("MQTT command received: action=");
+  Serial.print(action);
+  if (requestId[0] != '\0') {
+    Serial.print(", request_id=");
+    Serial.print(requestId);
+  }
+  Serial.println();
   if (strcmp(action, "gate_close") == 0) {
     setBarrier(false, "remote_gate_close", requestId);
     return;
@@ -345,13 +408,15 @@ void onMqttMessage(char *topic, byte *payload, unsigned int length) {
       Serial.println("Invalid set_slot command");
       return;
     }
+    uint8_t index = static_cast<uint8_t>(slot - 1);
     bool occupied = document["occupied"].as<bool>();
-    bool changed = slotOccupied[slot - 1] != occupied;
-    slotOccupied[slot - 1] = occupied;
-    setSlotLED(slot - 1);
+    bool changed = slotOccupied[index] != occupied;
+    slotOccupied[index] = occupied;
+    slotManualOverride[index] = (occupied != sensorOccupied[index]);
+    updateSlotLEDs();
     lcdNeedsUpdate = true;
     if (changed) {
-      publishOccupancyChange(slot - 1);
+      publishOccupancyChange(index);
     } else {
       publishState();
     }
@@ -457,20 +522,107 @@ void connectMqtt() {
   }
 }
 
+void pollNextUltrasonicSlot(unsigned long now) {
+  if (now - lastSensorPollAt < SENSOR_POLL_INTERVAL_MS) return;
+  lastSensorPollAt = now;
+
+  uint8_t slot = nextSensorSlot;
+  nextSensorSlot = (nextSensorSlot + 1) % 6;
+
+  float distanceCm = measureSlotDistanceCm(slot);
+  bool rawOccupied = distanceCm < OCCUPIED_THRESHOLD_CM;
+
+  if (rawOccupied == sensorCandidate[slot]) {
+    if (sensorStableCount[slot] < SENSOR_DEBOUNCE_SAMPLES) {
+      sensorStableCount[slot]++;
+    }
+  } else {
+    sensorCandidate[slot] = rawOccupied;
+    sensorStableCount[slot] = 1;
+  }
+
+  if (sensorStableCount[slot] < SENSOR_DEBOUNCE_SAMPLES) return;
+  if (rawOccupied == sensorOccupied[slot]) return;
+
+  sensorOccupied[slot] = rawOccupied;
+  slotManualOverride[slot] = false;
+  Serial.print("Slot S");
+  Serial.print(slot + 1);
+  Serial.print(" ultrasonic -> ");
+  Serial.print(rawOccupied ? "OCCUPIED" : "FREE");
+  Serial.print(" (");
+  Serial.print(distanceCm, 1);
+  Serial.println(" cm)");
+  if (slotOccupied[slot] != rawOccupied) {
+    slotOccupied[slot] = rawOccupied;
+    updateSlotLEDs();
+    lcdNeedsUpdate = true;
+    publishOccupancyChange(slot);
+  }
+}
+
+void pollRfid(unsigned long now) {
+  if (now - lastRfidScanAt < RFID_COOLDOWN_MS) return;
+  if (!rfid.PICC_IsNewCardPresent() || !rfid.PICC_ReadCardSerial()) return;
+
+  lastRfidScanAt = now;
+  Serial.print("RFID UID scanned: ");
+  for (byte i = 0; i < rfid.uid.size; i++) {
+    if (i > 0) Serial.print(":");
+    if (rfid.uid.uidByte[i] < 0x10) Serial.print("0");
+    Serial.print(rfid.uid.uidByte[i], HEX);
+  }
+  Serial.println();
+
+  bool authorized = isAuthorizedUid(rfid.uid);
+  rfid.PICC_HaltA();
+  rfid.PCD_StopCrypto1();
+
+  if (!authorized) {
+    publishEvent("entry_denied_unauthorized");
+    publishState();
+    Serial.println("Entry denied: unauthorized RFID card");
+    return;
+  }
+
+  if (availableSpaces() > 0) {
+    publishEvent("authorized_entry");
+    requestBarrierOpen("barrier_open");
+  } else {
+    publishEvent("entry_denied_full");
+    publishState();
+    lcd.setCursor(0, 1);
+    lcd.print("LOT FULL-STOP    ");
+    Serial.println("Entry denied: lot full");
+  }
+}
+
 void setup() {
   Serial.begin(115200);
+  Serial.println("Booting Smart Parking Digital Twin...");
+
+  pinMode(SR_DATA_PIN, OUTPUT);
+  pinMode(SR_CLOCK_PIN, OUTPUT);
+  pinMode(SR_LATCH_PIN, OUTPUT);
 
   for (uint8_t i = 0; i < 6; i++) {
-    pinMode(SLOT_BUTTON_PINS[i], i >= 4 ? INPUT : INPUT_PULLUP);
-    pinMode(GREEN_LED_PINS[i], OUTPUT);
-    pinMode(RED_LED_PINS[i], OUTPUT);
+    pinMode(TRIG_PINS[i], OUTPUT);
+    digitalWrite(TRIG_PINS[i], LOW);
+    pinMode(ECHO_PINS[i], INPUT);
     slotOccupied[i] = false;
-    slotLastReading[i] = digitalRead(SLOT_BUTTON_PINS[i]);
-    slotDebounceUntil[i] = 0;
-    setSlotLED(i);
+    sensorOccupied[i] = false;
+    sensorCandidate[i] = false;
+    sensorStableCount[i] = 0;
+    slotManualOverride[i] = false;
   }
-  pinMode(AUTH_BUTTON_PIN, INPUT);
-  authLastReading = digitalRead(AUTH_BUTTON_PIN);
+  updateSlotLEDs();
+
+  SPI.begin();
+  rfid.PCD_Init();
+  rfid.PCD_SetAntennaGain(rfid.RxGain_max);
+  byte rfidVersion = rfid.PCD_ReadRegister(MFRC522::VersionReg);
+  Serial.print("MFRC522 firmware version: 0x");
+  Serial.println(rfidVersion, HEX);
 
   barrierServo.setPeriodHertz(50);
   barrierServo.attach(SERVO_PIN, 500, 2400);
@@ -528,37 +680,8 @@ void loop() {
     }
   }
 
-  for (uint8_t i = 0; i < 6; i++) {
-    bool reading = digitalRead(SLOT_BUTTON_PINS[i]);
-    if (reading != slotLastReading[i] && now >= slotDebounceUntil[i]) {
-      slotDebounceUntil[i] = now + 50;
-      slotLastReading[i] = reading;
-      if (reading == LOW) {
-        slotOccupied[i] = !slotOccupied[i];
-        setSlotLED(i);
-        lcdNeedsUpdate = true;
-        publishOccupancyChange(i);
-      }
-    }
-  }
-
-  bool authReading = digitalRead(AUTH_BUTTON_PIN);
-  if (authReading != authLastReading && now >= authDebounceUntil) {
-    authDebounceUntil = now + 50;
-    authLastReading = authReading;
-    if (authReading == LOW) {
-      if (availableSpaces() > 0) {
-        publishEvent("authorized_entry");
-        requestBarrierOpen("barrier_open");
-      } else {
-        publishEvent("entry_denied_full");
-        publishState();
-        lcd.setCursor(0, 1);
-        lcd.print("LOT FULL-STOP    ");
-        Serial.println("Entry denied: lot full");
-      }
-    }
-  }
+  pollNextUltrasonicSlot(now);
+  pollRfid(now);
 
   if (barrierOpen && static_cast<long>(now - barrierCloseAt) >= 0) {
     if (availableSpaces() == 0) {
