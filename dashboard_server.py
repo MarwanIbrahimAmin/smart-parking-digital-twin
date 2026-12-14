@@ -151,9 +151,8 @@ def send_gate_command(request: GateCommand) -> dict:
                 detail="ESP32 is offline; start Wokwi and wait for a fresh device state",
             )
         if request.action == "open":
-            decision = bridge.twin.decide_barrier(request.authorized)
-            if decision["command"] != "open":
-                raise HTTPException(status_code=409, detail=decision["reason"])
+            if snapshot["available"] == 0:
+                raise HTTPException(status_code=409, detail="Parking lot is full")
             if request.vehicles > snapshot["available"]:
                 raise HTTPException(
                     status_code=409,
@@ -164,82 +163,61 @@ def send_gate_command(request: GateCommand) -> dict:
                 )
             command = {
                 "action": "gate_open",
-                "authorized": request.authorized,
+                "authorized": True,
                 "vehicles": request.vehicles,
             }
-            legacy_event_type = "remote_gate_open"
         else:
             command = {"action": "gate_close"}
-            legacy_event_type = "remote_gate_close"
+
     request_id = uuid4().hex
     command["request_id"] = request_id
-    sent_at = datetime.now(timezone.utc).isoformat()
-
     try:
         bridge.publish_command(command, require_persistent_connection=True)
     except (OSError, RuntimeError, TimeoutError) as error:
         logging.error("Unable to publish gate command: %s", error)
         raise HTTPException(status_code=503, detail="MQTT command publish failed") from error
-    device_event = bridge.wait_for_command_ack(
-        request_id,
-        legacy_event_type=legacy_event_type,
-        after=sent_at,
-    )
-    with bridge.lock:
-        latest_snapshot = bridge.twin.snapshot()
-        device_online = device_is_online(
-            latest_snapshot["last_observed_at"],
-            bridge.last_state_was_retained,
+
+    device_event = bridge.wait_for_command_ack(request_id)
+    if device_event is None:
+        raise HTTPException(
+            status_code=503,
+            detail="ESP32 did not confirm the gate command",
         )
-    target_barrier_state = "open" if request.action == "open" else "closed"
-    batch_size_confirmed = (
-        request.action != "open"
-        or (
-            device_event is not None
-            and device_event.get("accepted_vehicles") == request.vehicles
-        )
-        or (
-            request.action == "open"
-            and request.vehicles == 1
-            and device_event is not None
-            and "accepted_vehicles" not in device_event
-        )
-    )
-    succeeded = (
-        device_event is not None
-        and device_event.get("barrier") == target_barrier_state
-        and device_event.get("type") == legacy_event_type
-        and batch_size_confirmed
-    )
+    if request.action == "open" and device_event.get("type") != "remote_gate_open":
+        reason = device_event.get("type", "entry_denied").replace("_", " ")
+        raise HTTPException(status_code=409, detail=f"ESP32 denied gate open: {reason}")
+
     logging.info(
-        "Gate command action=%s vehicles=%s request_id=%s acknowledged=%s "
-        "succeeded=%s accepted=%s barrier=%s event=%s",
+        "Gate command confirmed action=%s vehicles=%s request_id=%s barrier=%s",
         request.action,
         request.vehicles if request.action == "open" else 0,
         request_id,
-        device_event is not None,
-        succeeded,
-        device_event.get("accepted_vehicles") if device_event else None,
-        device_event.get("barrier") if device_event else None,
-        device_event.get("type") if device_event else None,
+        device_event.get("barrier"),
     )
     return {
-        "published": True,
-        "acknowledged": device_event is not None,
-        "succeeded": succeeded,
+        "ok": True,
         "command": command,
         "device_event": device_event,
-        "device_online": device_online,
     }
 
 
 @app.post("/api/commands/slot")
 def send_slot_command(request: SlotCommand) -> dict:
-    if not bridge.client.is_connected():
-        raise HTTPException(
-            status_code=503,
-            detail="MQTT bridge is disconnected; wait for its connection to recover",
-        )
+    with bridge.lock:
+        if not bridge.client.is_connected():
+            raise HTTPException(
+                status_code=503,
+                detail="MQTT bridge is disconnected; wait for its connection to recover",
+            )
+        snapshot = bridge.twin.snapshot()
+        if not device_is_online(
+            snapshot["last_observed_at"],
+            bridge.last_state_was_retained,
+        ):
+            raise HTTPException(
+                status_code=503,
+                detail="ESP32 is offline; start Wokwi and wait for a fresh device state",
+            )
     command = {
         "action": "set_slot",
         "slot": request.slot,
@@ -255,4 +233,8 @@ def send_slot_command(request: SlotCommand) -> dict:
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    uvicorn.run(app, host=os.environ.get("DASHBOARD_HOST", "127.0.0.1"), port=8000)
+    uvicorn.run(
+        app,
+        host=os.environ.get("DASHBOARD_HOST", "127.0.0.1"),
+        port=int(os.environ.get("DASHBOARD_PORT", "8000")),
+    )

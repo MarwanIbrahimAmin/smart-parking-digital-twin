@@ -156,9 +156,10 @@ void publishState() {
   for (uint8_t i = 0; i < 6; i++) {
     slots.add(slotOccupied[i]);
   }
-  document["available"] = availableSpaces();
-  document["occupied_count"] = 6 - availableSpaces();
-  document["full"] = availableSpaces() == 0;
+  uint8_t available = availableSpaces();
+  document["available"] = available;
+  document["occupied_count"] = 6 - available;
+  document["full"] = available == 0;
   document["barrier"] = barrierOpen ? "open" : "closed";
   document["pending_vehicles"] = pendingVehicleCount;
   document["window_seconds_remaining"] = windowSecondsRemaining();
@@ -180,8 +181,7 @@ void publishState() {
 void publishEvent(
     const char *type,
     int slot = -1,
-    const char *requestId = nullptr,
-    uint16_t acceptedVehicles = 0) {
+    const char *requestId = nullptr) {
   if (!mqttClient.connected()) return;
 
   StaticJsonDocument<256> document;
@@ -197,9 +197,6 @@ void publishEvent(
   document["barrier"] = barrierOpen ? "open" : "closed";
   document["pending_vehicles"] = pendingVehicleCount;
   document["window_seconds_remaining"] = windowSecondsRemaining();
-  if (acceptedVehicles > 0) {
-    document["accepted_vehicles"] = acceptedVehicles;
-  }
 
   char payload[256];
   size_t length = serializeJson(document, payload, sizeof(payload));
@@ -217,8 +214,7 @@ void publishEvent(
 void setBarrier(
     bool open,
     const char *eventType,
-    const char *requestId = nullptr,
-    uint16_t acceptedVehicles = 0) {
+    const char *requestId = nullptr) {
   if (open && availableSpaces() == 0) {
     open = false;
     eventType = "entry_denied_full";
@@ -231,7 +227,7 @@ void setBarrier(
       barrierCloseAt = 0;
     }
     lcdNeedsUpdate = true;
-    publishEvent(eventType, -1, requestId, acceptedVehicles);
+    publishEvent(eventType, -1, requestId);
     publishState();
     return;
   }
@@ -247,15 +243,15 @@ void setBarrier(
   lcdNeedsUpdate = true;
   Serial.print("Barrier ");
   Serial.println(open ? "opened" : "closed");
-  publishEvent(eventType, -1, requestId, acceptedVehicles);
+  publishEvent(eventType, -1, requestId);
   publishState();
 }
 
 void requestBarrierOpen(
     const char *eventType,
     const char *requestId = nullptr,
-    uint16_t vehicleCount = 1) {
-  if (vehicleCount == 0 || vehicleCount > MAX_VEHICLES_PER_REQUEST) {
+    int vehicleCount = 1) {
+  if (vehicleCount < 1 || vehicleCount > MAX_VEHICLES_PER_REQUEST) {
     publishEvent("entry_denied_invalid_vehicle_count", -1, requestId);
     publishState();
     Serial.println("Entry denied: vehicle count must be between 1 and 6");
@@ -281,18 +277,12 @@ void requestBarrierOpen(
   }
 
   if (barrierOpen) {
-    if (vehicleCount > UINT16_MAX - pendingVehicleCount) {
-      publishEvent("entry_denied_queue_limit", -1, requestId);
-      publishState();
-      Serial.println("Entry denied: pending vehicle queue is full");
-      return;
-    }
-    pendingVehicleCount += vehicleCount;
+    pendingVehicleCount += static_cast<uint16_t>(vehicleCount);
     const char *queuedEventType =
         strcmp(eventType, "remote_gate_open") == 0
             ? "remote_gate_open"
             : "authorized_entry_queued";
-    publishEvent(queuedEventType, -1, requestId, vehicleCount);
+    publishEvent(queuedEventType, -1, requestId);
     publishState();
     lcdNeedsUpdate = true;
     Serial.print("Authorized vehicles queued: ");
@@ -302,11 +292,11 @@ void requestBarrierOpen(
     return;
   }
 
-  pendingVehicleCount = vehicleCount - 1;
+  pendingVehicleCount = static_cast<uint16_t>(vehicleCount - 1);
   Serial.print("Authorized request accepted: ");
   Serial.print(vehicleCount);
   Serial.println(" vehicle(s); opening one 4-second window per vehicle");
-  setBarrier(true, eventType, requestId, vehicleCount);
+  setBarrier(true, eventType, requestId);
 }
 
 void publishOccupancyChange(uint8_t slot) {
@@ -335,32 +325,18 @@ void onMqttMessage(char *topic, byte *payload, unsigned int length) {
     return;
   }
   if (strcmp(action, "gate_open") == 0) {
-    bool authorized = document["authorized"] | false;
-    if (authorized) {
-      uint16_t vehicleCount = 1;
-      JsonVariantConst vehicleValue = document["vehicles"];
-      if (!vehicleValue.isNull()) {
-        if (!vehicleValue.is<int>()) {
-          publishEvent("entry_denied_invalid_vehicle_count", -1, requestId);
-          publishState();
-          Serial.println("Invalid MQTT gate command: vehicles must be an integer");
-          return;
-        }
-        int requestedVehicles = vehicleValue.as<int>();
-        if (requestedVehicles < 1 || requestedVehicles > MAX_VEHICLES_PER_REQUEST) {
-          publishEvent("entry_denied_invalid_vehicle_count", -1, requestId);
-          publishState();
-          Serial.println("Invalid MQTT gate command: vehicles must be between 1 and 6");
-          return;
-        }
-        vehicleCount = static_cast<uint16_t>(requestedVehicles);
-      }
-      requestBarrierOpen("remote_gate_open", requestId, vehicleCount);
-    } else {
+    if (!(document["authorized"] | false)) {
       publishEvent("entry_denied_unauthorized", -1, requestId);
       publishState();
       Serial.println("Entry denied: unauthorized gate-open request");
+      return;
     }
+    JsonVariantConst vehicleValue = document["vehicles"];
+    int vehicleCount = 1;
+    if (!vehicleValue.isNull()) {
+      vehicleCount = vehicleValue.is<int>() ? vehicleValue.as<int>() : 0;
+    }
+    requestBarrierOpen("remote_gate_open", requestId, vehicleCount);
     return;
   }
   if (strcmp(action, "set_slot") == 0) {
@@ -443,6 +419,8 @@ void connectMqtt() {
 
   String clientId = "parking-lot-";
   clientId += String((uint32_t)(ESP.getEfuseMac() & 0xFFFFFFFF), HEX);
+  clientId += "-";
+  clientId += String((uint32_t)esp_random(), HEX);
   mqttAttemptCount++;
   Serial.print("Connecting to MQTT broker ");
   Serial.print(MQTT_HOST);

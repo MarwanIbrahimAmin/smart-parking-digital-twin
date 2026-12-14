@@ -4,6 +4,7 @@ let latestSnapshot = null;
 let latestForecast = null;
 let dashboardApiAvailable = false;
 let gateCommandInProgress = false;
+let refreshInFlight = false;
 
 async function requestJSON(path, options = {}) {
   const response = await fetch(path, {
@@ -62,26 +63,27 @@ function renderMetrics(snapshot) {
 function updateGateButtons() {
   const unavailable =
     !dashboardApiAvailable ||
+    !latestSnapshot?.mqtt_connected ||
     !latestSnapshot?.device_online ||
     gateCommandInProgress;
   const unavailableReason = !dashboardApiAvailable
     ? "The dashboard API is unavailable."
-    : !latestSnapshot?.device_online
-      ? "Start Wokwi and wait for a fresh ESP32 state before sending gate commands."
-      : gateCommandInProgress
-        ? "Wait for the current gate command to finish."
-        : "";
+    : !latestSnapshot?.mqtt_connected || !latestSnapshot?.device_online
+      ? "Wait for a live MQTT/ESP32 state before sending gate commands."
+      : "Wait for the current gate command to finish.";
+  const isFull = latestSnapshot?.available === 0;
   const openButton = document.querySelector("#openGateButton");
-  openButton.disabled = unavailable || latestSnapshot?.available === 0;
-  openButton.title =
-    latestSnapshot?.available === 0 && !unavailable
+  openButton.disabled = unavailable || isFull;
+  openButton.title = unavailable
+    ? unavailableReason
+    : isFull
       ? "The lot is full; an authorized entry cannot be opened."
-      : unavailableReason;
+      : "";
   const closeButton = document.querySelector("#closeGateButton");
   closeButton.disabled = unavailable;
-  closeButton.title = unavailableReason;
+  closeButton.title = unavailable ? unavailableReason : "";
   const vehicleCountInput = document.querySelector("#vehiclesToAdmit");
-  vehicleCountInput.disabled = unavailable || latestSnapshot?.available === 0;
+  vehicleCountInput.disabled = unavailable || isFull;
   vehicleCountInput.max = Math.max(1, Math.min(6, latestSnapshot?.available ?? 6));
 }
 
@@ -90,7 +92,7 @@ function renderGateStatus(snapshot) {
   const remaining = snapshot.window_seconds_remaining ?? 0;
   document.querySelector("#activeGateVehicle").textContent =
     snapshot.barrier_state === "open"
-      ? `Vehicle window · ${remaining}s remaining`
+      ? `${remaining}s remaining`
       : "No active vehicle";
   document.querySelector("#pendingVehicleCount").textContent = pending;
 
@@ -98,36 +100,16 @@ function renderGateStatus(snapshot) {
   const slotList = document.querySelector("#gateAvailableSlots");
   if (availableSlots.length === 0) {
     slotList.textContent = "None";
-  } else {
-    slotList.replaceChildren(
-      ...availableSlots.map((slot) => {
-        const chip = document.createElement("span");
-        chip.className = "gate-slot-chip";
-        chip.textContent = slot.id;
-        return chip;
-      }),
-    );
-  }
-
-  const vehicleList = document.querySelector("#incomingVehicleList");
-  if (pending === 0) {
-    vehicleList.textContent = "No cars waiting for a gate window.";
     return;
   }
-  const displayedCount = Math.min(pending, 6);
-  const cars = Array.from({ length: displayedCount }, (_, index) => {
-    const item = document.createElement("span");
-    item.className = "incoming-vehicle";
-    item.textContent = `Car ${index + 1} · queued`;
-    return item;
-  });
-  if (pending > displayedCount) {
-    const overflow = document.createElement("span");
-    overflow.className = "incoming-vehicle";
-    overflow.textContent = `+${pending - displayedCount} more`;
-    cars.push(overflow);
-  }
-  vehicleList.replaceChildren(...cars);
+  slotList.replaceChildren(
+    ...availableSlots.map((slot) => {
+      const chip = document.createElement("span");
+      chip.className = "gate-slot-chip";
+      chip.textContent = slot.id;
+      return chip;
+    }),
+  );
 }
 
 function createSlotCard(slot, interactive = false) {
@@ -153,6 +135,7 @@ function createSlotCard(slot, interactive = false) {
     const action = document.createElement("button");
     action.className = "slot-action";
     action.type = "button";
+    action.disabled = !latestSnapshot?.mqtt_connected || !latestSnapshot?.device_online;
     action.textContent = slot.occupied ? "Mark free" : "Mark occupied";
     action.setAttribute("aria-label", `${action.textContent} ${slot.id}`);
     action.addEventListener("click", () => updateSlot(slot.id, !slot.occupied, action));
@@ -297,6 +280,8 @@ function drawChart(forecast, capacity) {
 }
 
 async function refreshDashboard() {
+  if (refreshInFlight) return;
+  refreshInFlight = true;
   try {
     const [snapshot, events, forecast] = await Promise.all([
       requestJSON("/api/state"),
@@ -326,6 +311,8 @@ async function refreshDashboard() {
     updateGateButtons();
     setConnectionStatus(false, "API unavailable");
     showFeedback(error.message, true);
+  } finally {
+    refreshInFlight = false;
   }
 }
 
@@ -352,7 +339,14 @@ async function updateSlot(slotId, occupied, button) {
 }
 
 async function sendGateCommand(action, vehicleCount = 1) {
-  if (gateCommandInProgress || !dashboardApiAvailable || !latestSnapshot?.device_online) return;
+  if (
+    gateCommandInProgress ||
+    !dashboardApiAvailable ||
+    !latestSnapshot?.mqtt_connected ||
+    !latestSnapshot?.device_online
+  ) {
+    return;
+  }
   const label =
     action === "open"
       ? `Authorized entry for ${vehicleCount} car${vehicleCount === 1 ? "" : "s"}`
@@ -369,39 +363,12 @@ async function sendGateCommand(action, vehicleCount = 1) {
         ...(action === "open" ? { vehicles: vehicleCount } : {}),
       }),
     });
-    if (result.succeeded) {
-      const state = result.device_event.barrier;
-      const accepted = result.device_event.accepted_vehicles ?? vehicleCount;
-      const waiting = result.device_event.pending_vehicles ?? 0;
-      showFeedback(
-        `${accepted} car${accepted === 1 ? "" : "s"} accepted; ${waiting} waiting; barrier ${state}.`,
-      );
-    } else if (
-      result.acknowledged &&
-      action === "open" &&
-      vehicleCount > 1 &&
-      result.device_event.type === "remote_gate_open" &&
-      result.device_event.accepted_vehicles !== vehicleCount
-    ) {
-      showFeedback(
-        `The ESP32 did not confirm all ${vehicleCount} cars. Update and restart the Wokwi firmware, then retry.`,
-        true,
-      );
-    } else if (result.acknowledged) {
-      const state = result.device_event.barrier || "unknown";
-      const reason = result.device_event.type.replaceAll("_", " ");
-      showFeedback(
-        `${label} was not completed; ESP32 reported ${reason} and barrier ${state}.`,
-        true,
-      );
-    } else if (!result.device_online) {
-      showFeedback(
-        `${label} was published, but the ESP32 has gone offline. Check the Wokwi gateway and restart the simulation.`,
-        true,
-      );
-    } else {
-      showFeedback(`${label} was published, but the ESP32 did not acknowledge it. Save and restart Wokwi with the latest sketch.`, true);
-    }
+    const { barrier, pending_vehicles: waiting = 0 } = result.device_event;
+    showFeedback(
+      action === "open"
+        ? `Admitted ${vehicleCount} car${vehicleCount === 1 ? "" : "s"}; ${waiting} waiting; barrier ${barrier}.`
+        : `Barrier ${barrier}.`,
+    );
   } catch (error) {
     showFeedback(error.message, true);
   } finally {

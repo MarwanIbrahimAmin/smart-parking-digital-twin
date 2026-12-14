@@ -532,15 +532,13 @@ h2 {
   font-size: 13px;
 }
 
-.gate-slot-list,
-.incoming-vehicle-list {
+.gate-slot-list {
   display: flex;
   flex-wrap: wrap;
   gap: 7px;
 }
 
-.gate-slot-chip,
-.incoming-vehicle {
+.gate-slot-chip {
   padding: 5px 8px;
   color: #344054;
   background: #fff;
@@ -548,12 +546,6 @@ h2 {
   border-radius: 6px;
   font-size: 10px;
   font-weight: 650;
-}
-
-.incoming-vehicle-list {
-  margin-top: 12px;
-  color: var(--muted);
-  font-size: 11px;
 }
 
 .button {

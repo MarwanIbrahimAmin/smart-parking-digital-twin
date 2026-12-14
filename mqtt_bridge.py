@@ -397,22 +397,12 @@ class ParkingMQTTBridge:
         self,
         request_id: str,
         timeout: float = 6.0,
-        legacy_event_type: str | None = None,
-        after: str | None = None,
     ) -> dict[str, Any] | None:
         deadline = monotonic() + timeout
         with self.event_condition:
             while True:
                 for event in reversed(self.events):
                     if event.get("request_id") == request_id:
-                        return event.copy()
-                    if (
-                        legacy_event_type is not None
-                        and after is not None
-                        and not event.get("request_id")
-                        and event.get("type") == legacy_event_type
-                        and event.get("received_at", "") >= after
-                    ):
                         return event.copy()
                 remaining = deadline - monotonic()
                 if remaining <= 0:

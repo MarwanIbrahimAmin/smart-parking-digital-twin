@@ -36,15 +36,17 @@ The firmware uses Wokwi's `Wokwi-GUEST` network and publishes to `broker.hivemq.
 
 ### 2. Install and start the dashboard
 
-On macOS or Linux, the included launcher creates the virtual environment, installs the dependencies, and starts the server for devices on your local network:
+On macOS or Linux, the included launcher creates the virtual environment, installs the dependencies, starts the dashboard and its MQTT bridge, waits for the dashboard to be ready, and opens it in your browser:
 
 ```bash
 ./run.sh
 ```
 
-On the same computer, open [http://127.0.0.1:8000](http://127.0.0.1:8000). On another device connected to the same network, open `http://<computer-LAN-IP>:8000` (replace the placeholder with the IP address of the computer running the launcher). If needed, allow Python through that computer's firewall for private/local networks. Do not configure router port forwarding.
+The launcher uses port 8000 when available, or selects the next free port through 8100. On another device connected to the same network, open `http://<computer-LAN-IP>:<port>` using the selected port printed in the terminal. If needed, allow Python through that computer's firewall for private/local networks. Do not configure router port forwarding.
 
 The launcher binds to all network interfaces by default. To restrict it to this computer only, run `DASHBOARD_HOST=127.0.0.1 ./run.sh`. Directly running `python dashboard_server.py` also remains localhost-only by default.
+
+To choose a specific port, for example `DASHBOARD_PORT=8001 ./run.sh`. The launcher prints and opens the local URL when the dashboard is ready.
 
 **Network access is unauthenticated:** anyone who can reach the dashboard can use its control endpoints. Use only on a trusted local network and only with the Wokwi simulation; never expose it to the public internet or connect it to real equipment. Press **Ctrl+C** in the terminal to stop it.
 
@@ -73,6 +75,8 @@ python dashboard_server.py
 ```
 
 Leave the terminal running while you use the dashboard. The server starts the MQTT bridge automatically; the dashboard needs a fresh state from the running Wokwi simulation for live controls.
+
+The Wokwi ESP32 simulation runs remotely and must still be started in your Wokwi project; `run.sh` starts the local dashboard and MQTT bridge but cannot launch that remote simulation.
 
 ### 3. Try the simulation
 

@@ -212,3 +212,78 @@
 {"barrier": "closed", "device_ms": 27122, "pending_vehicles": 0, "received_at": "2026-12-07T14:34:40.864695+00:00", "type": "barrier_closed"}
 {"barrier": "open", "device_ms": 33177, "pending_vehicles": 0, "received_at": "2026-12-07T14:34:47.218461+00:00", "request_id": "99fd178a1d164a88ad842347d9d26d53", "type": "remote_gate_open"}
 {"barrier": "closed", "device_ms": 37179, "pending_vehicles": 0, "received_at": "2026-12-07T14:34:51.514824+00:00", "type": "barrier_closed"}
+{"barrier": "closed", "device_ms": 255783, "occupied": true, "pending_vehicles": 0, "received_at": "2026-12-14T21:50:29.240878+00:00", "slot": 1, "type": "entry"}
+{"barrier": "closed", "device_ms": 262565, "occupied": true, "pending_vehicles": 0, "received_at": "2026-12-14T21:50:36.732525+00:00", "slot": 2, "type": "entry"}
+{"barrier": "closed", "device_ms": 266962, "occupied": true, "pending_vehicles": 0, "received_at": "2026-12-14T21:50:42.954412+00:00", "slot": 3, "type": "entry"}
+{"barrier": "closed", "device_ms": 311940, "occupied": true, "pending_vehicles": 0, "received_at": "2026-12-14T21:51:36.860364+00:00", "slot": 4, "type": "entry"}
+{"barrier": "closed", "device_ms": 311940, "occupied": true, "pending_vehicles": 0, "received_at": "2026-12-14T21:51:36.860362+00:00", "slot": 4, "type": "entry"}
+{"barrier": "open", "device_ms": 332602, "pending_vehicles": 0, "received_at": "2026-12-14T21:52:01.197884+00:00", "request_id": "87e3a732a4ff48279a48b6726089c145", "type": "remote_gate_open"}
+{"barrier": "closed", "device_ms": 336604, "pending_vehicles": 0, "received_at": "2026-12-14T21:52:05.729565+00:00", "type": "barrier_closed"}
+{"barrier": "open", "device_ms": 340636, "pending_vehicles": 0, "received_at": "2026-12-14T21:52:10.376264+00:00", "request_id": "44b08538534547b4813943bdd7849a14", "type": "remote_gate_open"}
+{"barrier": "closed", "device_ms": 344643, "pending_vehicles": 0, "received_at": "2026-12-14T21:52:18.590769+00:00", "type": "barrier_closed"}
+{"barrier": "closed", "device_ms": 349020, "occupied": false, "pending_vehicles": 0, "received_at": "2026-12-14T21:52:21.099924+00:00", "slot": 1, "type": "exit"}
+{"barrier": "closed", "device_ms": 349611, "occupied": false, "pending_vehicles": 0, "received_at": "2026-12-14T21:52:22.231231+00:00", "slot": 2, "type": "exit"}
+{"barrier": "closed", "device_ms": 350108, "occupied": false, "pending_vehicles": 0, "received_at": "2026-12-14T21:52:22.642249+00:00", "slot": 3, "type": "exit"}
+{"barrier": "closed", "device_ms": 350414, "occupied": false, "pending_vehicles": 0, "received_at": "2026-12-14T21:52:24.273834+00:00", "slot": 4, "type": "exit"}
+{"barrier": "open", "device_ms": 532502, "pending_vehicles": 0, "received_at": "2026-12-14T21:56:29.173545+00:00", "request_id": "4fe8c65fba184a49b581547718045495", "type": "remote_gate_open"}
+{"barrier": "closed", "device_ms": 536510, "pending_vehicles": 0, "received_at": "2026-12-14T21:56:33.973682+00:00", "type": "barrier_closed"}
+{"barrier": "open", "device_ms": 550253, "pending_vehicles": 0, "received_at": "2026-12-14T21:56:51.525626+00:00", "request_id": "4e6021a4bbeb4513bbefa5b18967c0a7", "type": "remote_gate_open"}
+{"barrier": "closed", "device_ms": 554260, "pending_vehicles": 0, "received_at": "2026-12-14T21:56:57.607164+00:00", "type": "barrier_closed"}
+{"barrier": "closed", "device_ms": 30468, "occupied": true, "pending_vehicles": 0, "received_at": "2026-12-14T22:33:25.753422+00:00", "slot": 1, "type": "entry"}
+{"barrier": "closed", "device_ms": 39604, "pending_vehicles": 0, "received_at": "2026-12-14T22:33:35.348248+00:00", "request_id": "d692545b81714dd49859813464d3b06c", "type": "remote_gate_close"}
+{"barrier": "open", "device_ms": 50794, "pending_vehicles": 0, "received_at": "2026-12-14T22:33:46.814818+00:00", "request_id": "fd0a92c2d7c64b40bedfe39718f34a09", "type": "remote_gate_open"}
+{"barrier": "closed", "device_ms": 54801, "pending_vehicles": 0, "received_at": "2026-12-14T22:33:51.074961+00:00", "type": "barrier_closed"}
+{"barrier": "open", "device_ms": 58474, "pending_vehicles": 0, "received_at": "2026-12-14T22:33:54.995277+00:00", "request_id": "511c7830b416481cac6d7059d6ebbe94", "type": "remote_gate_open"}
+{"barrier": "closed", "device_ms": 62482, "pending_vehicles": 0, "received_at": "2026-12-14T22:33:59.245588+00:00", "type": "barrier_closed"}
+{"barrier": "open", "device_ms": 68700, "pending_vehicles": 0, "received_at": "2026-12-14T22:35:04.969810+00:00", "request_id": "2a8cf71880eb47cc852c43f97465708d", "type": "remote_gate_open"}
+{"barrier": "closed", "device_ms": 72706, "pending_vehicles": 0, "received_at": "2026-12-14T22:35:09.230647+00:00", "type": "barrier_closed"}
+{"barrier": "open", "device_ms": 78000, "pending_vehicles": 0, "received_at": "2026-12-14T22:35:14.920718+00:00", "request_id": "f5c413d597c248b09d2dcdf70275ccd8", "type": "remote_gate_open"}
+{"barrier": "closed", "device_ms": 82002, "pending_vehicles": 0, "received_at": "2026-12-14T22:35:19.291314+00:00", "type": "barrier_closed"}
+{"barrier": "closed", "device_ms": 23118, "occupied": true, "pending_vehicles": 0, "received_at": "2026-12-14T23:13:17.729812+00:00", "slot": 1, "type": "entry"}
+{"barrier": "closed", "device_ms": 24735, "occupied": true, "pending_vehicles": 0, "received_at": "2026-12-14T23:13:19.720480+00:00", "slot": 2, "type": "entry"}
+{"barrier": "closed", "device_ms": 25472, "occupied": true, "pending_vehicles": 0, "received_at": "2026-12-14T23:13:20.780598+00:00", "slot": 3, "type": "entry"}
+{"barrier": "open", "device_ms": 32261, "pending_vehicles": 0, "received_at": "2026-12-14T23:13:28.401960+00:00", "request_id": "0caae7db9195462f921827eacde54c40", "type": "remote_gate_open"}
+{"barrier": "closed", "device_ms": 36268, "pending_vehicles": 0, "received_at": "2026-12-14T23:13:32.839931+00:00", "type": "barrier_closed"}
+{"barrier": "open", "device_ms": 44545, "pending_vehicles": 0, "received_at": "2026-12-14T23:13:42.181744+00:00", "request_id": "e152d103159649599490cb7ad3cfe93d", "type": "remote_gate_open"}
+{"barrier": "open", "device_ms": 47900, "pending_vehicles": 1, "received_at": "2026-12-14T23:13:45.970489+00:00", "request_id": "4bbe2f3d8f2a4ca99498020584added7", "type": "remote_gate_open"}
+{"barrier": "open", "device_ms": 48343, "pending_vehicles": 2, "received_at": "2026-12-14T23:13:46.790324+00:00", "request_id": "c51736a35d9f4a63a97f3418661b2ba4", "type": "remote_gate_open"}
+{"barrier": "open", "device_ms": 48549, "pending_vehicles": 1, "received_at": "2026-12-14T23:13:47.320249+00:00", "type": "barrier_next_vehicle_window"}
+{"barrier": "open", "device_ms": 52554, "pending_vehicles": 0, "received_at": "2026-12-14T23:13:51.670408+00:00", "type": "barrier_next_vehicle_window"}
+{"barrier": "closed", "device_ms": 52673, "pending_vehicles": 0, "received_at": "2026-12-14T23:13:52.130323+00:00", "request_id": "f0f38250ed41450a9e353629bef4495b", "type": "remote_gate_close"}
+{"barrier": "open", "device_ms": 54578, "pending_vehicles": 0, "received_at": "2026-12-14T23:13:54.390518+00:00", "request_id": "6af1e4ae80c4487fa2d4f59466d6fe40", "type": "remote_gate_open"}
+{"barrier": "open", "device_ms": 57122, "pending_vehicles": 1, "received_at": "2026-12-14T23:13:57.290811+00:00", "request_id": "3834a9f511434893b25872aa5d6e821d", "type": "remote_gate_open"}
+{"barrier": "open", "device_ms": 58005, "pending_vehicles": 2, "received_at": "2026-12-14T23:13:58.571409+00:00", "request_id": "9d5543b162674e4d896d0ea9e13e5527", "type": "remote_gate_open"}
+{"barrier": "open", "device_ms": 58581, "pending_vehicles": 1, "received_at": "2026-12-14T23:13:59.480644+00:00", "type": "barrier_next_vehicle_window"}
+{"barrier": "open", "device_ms": 62581, "pending_vehicles": 0, "received_at": "2026-12-14T23:14:03.990648+00:00", "type": "barrier_next_vehicle_window"}
+{"barrier": "open", "device_ms": 66604, "pending_vehicles": 1, "received_at": "2026-12-14T23:14:08.871887+00:00", "request_id": "6d48f7622da1405f9055d23fdd6fff61", "type": "remote_gate_open"}
+{"barrier": "open", "device_ms": 66612, "pending_vehicles": 0, "received_at": "2026-12-14T23:14:09.061593+00:00", "type": "barrier_next_vehicle_window"}
+{"barrier": "open", "device_ms": 67206, "pending_vehicles": 1, "received_at": "2026-12-14T23:14:09.961694+00:00", "request_id": "5cdb5a01709645bc8d7f58bc8e19900c", "type": "remote_gate_open"}
+{"barrier": "open", "device_ms": 67519, "pending_vehicles": 2, "received_at": "2026-12-14T23:14:10.680843+00:00", "request_id": "c8ea761bbdb24720b10f54479743d677", "type": "remote_gate_open"}
+{"barrier": "open", "device_ms": 67752, "pending_vehicles": 3, "received_at": "2026-12-14T23:14:11.371430+00:00", "request_id": "e7e68b9523c741758938814a1b97848b", "type": "remote_gate_open"}
+{"barrier": "open", "device_ms": 70618, "pending_vehicles": 2, "received_at": "2026-12-14T23:14:14.861204+00:00", "type": "barrier_next_vehicle_window"}
+{"barrier": "open", "device_ms": 74627, "pending_vehicles": 1, "received_at": "2026-12-14T23:14:19.281173+00:00", "type": "barrier_next_vehicle_window"}
+{"barrier": "open", "device_ms": 78631, "pending_vehicles": 0, "received_at": "2026-12-14T23:14:23.704393+00:00", "type": "barrier_next_vehicle_window"}
+{"barrier": "closed", "device_ms": 82637, "pending_vehicles": 0, "received_at": "2026-12-14T23:14:28.574822+00:00", "type": "barrier_closed"}
+{"barrier": "open", "device_ms": 116870, "pending_vehicles": 0, "received_at": "2026-12-14T23:15:05.833513+00:00", "request_id": "c484fdef63544d6fa7ffa8172cf6a1d6", "type": "remote_gate_open"}
+{"barrier": "closed", "device_ms": 120872, "pending_vehicles": 0, "received_at": "2026-12-14T23:15:10.671789+00:00", "type": "barrier_closed"}
+{"barrier": "closed", "device_ms": 143887, "occupied": false, "pending_vehicles": 0, "received_at": "2026-12-14T23:15:37.152905+00:00", "slot": 3, "type": "exit"}
+{"barrier": "closed", "device_ms": 152849, "occupied": false, "pending_vehicles": 0, "received_at": "2026-12-14T23:15:47.662535+00:00", "slot": 2, "type": "exit"}
+{"barrier": "closed", "device_ms": 153176, "occupied": false, "pending_vehicles": 0, "received_at": "2026-12-14T23:15:48.461989+00:00", "slot": 1, "type": "exit"}
+{"barrier": "open", "device_ms": 159281, "pending_vehicles": 0, "received_at": "2026-12-14T23:15:56.025351+00:00", "request_id": "b7ab13a4af9c4cd8bd692470521bc4b5", "type": "remote_gate_open"}
+{"barrier": "closed", "device_ms": 163287, "pending_vehicles": 0, "received_at": "2026-12-14T23:16:01.150893+00:00", "type": "barrier_closed"}
+{"barrier": "open", "device_ms": 181003, "pending_vehicles": 0, "received_at": "2026-12-14T23:16:20.183112+00:00", "request_id": "bf9713d3f1d44f7286a8edda84bc82d7", "type": "remote_gate_open"}
+{"barrier": "closed", "device_ms": 185011, "pending_vehicles": 0, "received_at": "2026-12-14T23:16:25.106833+00:00", "type": "barrier_closed"}
+{"barrier": "closed", "device_ms": 219613, "occupied": true, "pending_vehicles": 0, "received_at": "2026-12-14T23:18:47.195899+00:00", "slot": 1, "type": "entry"}
+{"barrier": "closed", "device_ms": 257126, "occupied": false, "pending_vehicles": 0, "received_at": "2026-12-14T23:20:06.637046+00:00", "slot": 1, "type": "exit"}
+{"barrier": "closed", "device_ms": 259111, "occupied": true, "pending_vehicles": 0, "received_at": "2026-12-14T23:20:09.027584+00:00", "slot": 1, "type": "entry"}
+{"barrier": "closed", "device_ms": 261427, "occupied": true, "pending_vehicles": 0, "received_at": "2026-12-14T23:20:11.727247+00:00", "slot": 2, "type": "entry"}
+{"barrier": "closed", "device_ms": 262891, "occupied": true, "pending_vehicles": 0, "received_at": "2026-12-14T23:20:13.577485+00:00", "slot": 6, "type": "entry"}
+{"barrier": "closed", "device_ms": 263437, "occupied": true, "pending_vehicles": 0, "received_at": "2026-12-14T23:20:14.447597+00:00", "slot": 5, "type": "entry"}
+{"barrier": "closed", "device_ms": 263673, "occupied": true, "pending_vehicles": 0, "received_at": "2026-12-14T23:20:14.957202+00:00", "slot": 4, "type": "entry"}
+{"barrier": "closed", "device_ms": 263909, "occupied": true, "pending_vehicles": 0, "received_at": "2026-12-14T23:20:15.547520+00:00", "slot": 3, "type": "entry"}
+{"barrier": "closed", "device_ms": 267863, "occupied": false, "pending_vehicles": 0, "received_at": "2026-12-14T23:20:20.047382+00:00", "slot": 1, "type": "exit"}
+{"barrier": "closed", "device_ms": 268430, "occupied": false, "pending_vehicles": 0, "received_at": "2026-12-14T23:20:20.979691+00:00", "slot": 4, "type": "exit"}
+{"barrier": "closed", "device_ms": 268867, "occupied": false, "pending_vehicles": 0, "received_at": "2026-12-14T23:20:21.777197+00:00", "slot": 2, "type": "exit"}
+{"barrier": "closed", "device_ms": 269564, "occupied": false, "pending_vehicles": 0, "received_at": "2026-12-14T23:20:22.883837+00:00", "slot": 6, "type": "exit"}
+{"barrier": "closed", "device_ms": 269962, "occupied": false, "pending_vehicles": 0, "received_at": "2026-12-14T23:20:23.638652+00:00", "slot": 3, "type": "exit"}
+{"barrier": "closed", "device_ms": 270349, "occupied": false, "pending_vehicles": 0, "received_at": "2026-12-14T23:20:24.407735+00:00", "slot": 5, "type": "exit"}
