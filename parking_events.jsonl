@@ -321,3 +321,5 @@
 {"barrier": "closed", "device_ms": 146018, "pending_vehicles": 0, "received_at": "2026-12-14T23:55:18.807672+00:00", "type": "barrier_closed", "window_seconds_remaining": 0}
 {"barrier": "closed", "device_ms": 165534, "occupied": true, "pending_vehicles": 0, "received_at": "2026-12-14T23:55:52.615973+00:00", "slot": 2, "type": "entry", "window_seconds_remaining": 0}
 {"barrier": "closed", "device_ms": 6463, "occupied": true, "pending_vehicles": 0, "received_at": "2026-12-14T23:55:52.835473+00:00", "slot": 2, "type": "entry", "window_seconds_remaining": 0}
+{"barrier": "closed", "device_ms": 253401, "occupied": false, "pending_vehicles": 0, "received_at": "2026-12-14T23:58:12.371776+00:00", "slot": 2, "type": "exit", "window_seconds_remaining": 0}
+{"barrier": "closed", "device_ms": 253877, "occupied": false, "pending_vehicles": 0, "received_at": "2026-12-14T23:58:13.438143+00:00", "slot": 1, "type": "exit", "window_seconds_remaining": 0}
